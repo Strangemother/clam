@@ -7,7 +7,7 @@ import asyncio
 import json
 
 from websockets.asyncio.client import connect
-from play import parallel
+import parallel
 
 
 # The JSON command and delay after the previous response.
@@ -23,6 +23,8 @@ commands = (
     # ({"command": "graph", "args": ["start", "g_0"]}, .5),
     ("/alt-mode", .2),
     ("/graph init g_0", .2),
+    ("/graph node add g_0 a", .2),
+    ("/graph node add g_0 b", .2),
     ("/graph edge create g_0 a b", .2),
 )
 

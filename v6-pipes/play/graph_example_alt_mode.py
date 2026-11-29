@@ -42,7 +42,7 @@ commands = (
     ("/graph ?", .5),
     ("/graph list", .5),
     ("/graph get g_0", .5),
-    ("/graph stop g_0", 1.5),
+    ("/graph stop g_0", 10.5),
     ("/graph get g_0", .5),
     ("/graph get g_0", .5),
 )

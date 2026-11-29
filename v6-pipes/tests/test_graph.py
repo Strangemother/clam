@@ -15,6 +15,7 @@ from machine import Machine
 from machine import tools
 from machine.tools import graph
 from machine.tools.graph import GraphProcess
+from machine.tools.graph.graph import ArgsKwargs
 from play import graph_example_alt_mode
 from play import graph_example_extra_params
 from play import graph_example_json_mode
@@ -85,6 +86,182 @@ class GraphBoxTests(unittest.TestCase):
         self.assertIs(self.box.get("demo"), existing)
 
 
+class GraphExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.graph = graph.Graph(uuid="demo")
+
+    def test_events_advance_one_edge_per_tick_and_are_consumed(self):
+        first = Mock()
+        second = Mock()
+        third = Mock()
+        first.execute.return_value = "first result"
+        second.execute.return_value = "second result"
+        third.execute.return_value = None
+        self.graph.nodes = {"a": first, "b": second, "c": third}
+        self.graph.run_create_edge("a", "b")
+        self.graph.run_create_edge("b", "c")
+
+        self.graph.run_execute_node("a")
+        self.graph.run_step_tick()
+        second.execute.assert_called_once_with("first result")
+        third.execute.assert_not_called()
+        self.graph.run_step_tick()
+        third.execute.assert_called_once_with("second result")
+        self.graph.run_step_tick()
+        second.execute.assert_called_once()
+        third.execute.assert_called_once()
+
+    def test_multiple_events_fan_out_and_unpack_arguments(self):
+        source = Mock()
+        source.execute.side_effect = [
+            ArgsKwargs(1, foo="first"),
+            ArgsKwargs(2, foo="second"),
+        ]
+        left, right = Mock(), Mock()
+        left.execute.return_value = None
+        right.execute.return_value = None
+        self.graph.nodes = {"a": source, "b": left, "c": right}
+        self.graph.run_create_edge("a", "b")
+        self.graph.run_create_edge("a", "c")
+
+        self.graph.run_execute_node("a")
+        self.graph.run_execute_node("a")
+        self.graph.run_step_tick()
+        for node in (left, right):
+            self.assertEqual(node.execute.call_count, 2)
+            node.execute.assert_any_call(1, foo="first")
+            node.execute.assert_any_call(2, foo="second")
+
+    def test_events_are_grouped_by_node_in_per_node_order(self):
+        first, second, destination = Mock(), Mock(), Mock()
+        first.execute.side_effect = ["a1", "a2"]
+        second.execute.return_value = "b1"
+        destination.execute.return_value = None
+        self.graph.nodes = {"a": first, "b": second, "c": destination}
+        self.graph.run_create_edge("a", "c")
+        self.graph.run_create_edge("b", "c")
+
+        for node in ("a", "b", "a"):
+            self.graph.run_execute_node(node)
+        self.assertEqual(self.graph.step_data["a"], ["a1", "a2"])
+        self.graph.run_step_tick()
+        self.assertEqual(
+            [call.args[0] for call in destination.execute.call_args_list],
+            ["a1", "a2", "b1"],
+        )
+        self.assertEqual(dict(self.graph.step_data), {})
+
+    def test_self_loop_processes_once_per_step(self):
+        node = Mock()
+        node.execute.return_value = "value"
+        self.graph.nodes = {"a": node}
+        self.graph.run_create_edge("a", "a")
+        self.graph.run_execute_node("a")
+        for expected in (2, 3, 4):
+            self.graph.run_step_tick()
+            self.assertEqual(node.execute.call_count, expected)
+
+    def test_recreating_edge_does_not_duplicate_or_reorder_delivery(self):
+        source, left, right = Mock(), Mock(), Mock()
+        source.execute.return_value = "event"
+        left.execute.return_value = None
+        right.execute.return_value = None
+        self.graph.nodes = {"a": source, "b": left, "c": right}
+        self.graph.run_create_edge("a", "b")
+        self.graph.run_create_edge("a", "c")
+        self.graph.run_create_edge("a", "b")
+
+        calls = Mock()
+        calls.attach_mock(left.execute, "left")
+        calls.attach_mock(right.execute, "right")
+        self.graph.run_execute_node("a")
+        self.graph.run_step_tick()
+        self.assertEqual(
+            [call[0] for call in calls.mock_calls], ["left", "right"]
+        )
+
+    def test_delivery_uses_edge_graph_without_scanning_edges(self):
+        source, destination = Mock(), Mock()
+        source.execute.return_value = "event"
+        destination.execute.return_value = None
+        self.graph.nodes = {"a": source, "b": destination}
+        self.graph.run_create_edge("a", "b")
+        self.graph.edges = Mock()
+        self.graph.edges.values.side_effect = AssertionError("scanned edges")
+
+        self.graph.run_execute_node("a")
+        self.graph.run_step_tick()
+        destination.execute.assert_called_once_with("event")
+
+    def test_replaced_edge_key_does_not_leave_stale_route(self):
+        old_source, new_source, destination = Mock(), Mock(), Mock()
+        old_source.execute.return_value = "old"
+        new_source.execute.return_value = "new"
+        destination.execute.return_value = None
+        self.graph.nodes = {
+            "a_b": old_source, "a": new_source, "b_c": destination,
+        }
+        self.graph.run_create_edge("a_b", "c")
+        self.graph.run_create_edge("a", "b_c")
+
+        self.graph.run_execute_node("a_b")
+        self.graph.run_execute_node("a")
+        self.graph.run_step_tick()
+        destination.execute.assert_called_once_with("new")
+
+    def test_missing_node_reports_error(self):
+        with self.assertRaisesRegex(ValueError, "missing"):
+            self.graph.run_execute_node("missing")
+
+    def test_remove_edge_updates_routing_and_is_idempotent(self):
+        source, left, right = Mock(), Mock(), Mock()
+        source.execute.return_value = "event"
+        left.execute.return_value = None
+        right.execute.return_value = None
+        self.graph.nodes = {"a": source, "b": left, "c": right}
+        self.graph.run_create_edge("a", "b")
+        self.graph.run_create_edge("a", "c")
+        self.graph.run_execute_node("a")
+
+        self.assertTrue(self.graph.run_remove_edge("a_b"))
+        self.assertTrue(self.graph.run_remove_edge("a_b"))
+        self.assertNotIn("a_b", self.graph.edges)
+        self.assertEqual(self.graph.edge_graph["a"], ["c"])
+        self.graph.run_step_tick()
+        left.execute.assert_not_called()
+        right.execute.assert_called_once_with("event")
+        self.assertTrue(self.graph.run_remove_edge("a_c"))
+        self.assertNotIn("a", self.graph.edge_graph)
+
+    def test_remove_node_cascades_and_discards_its_pending_results(self):
+        source, target, other = Mock(), Mock(), Mock()
+        source.execute.return_value = "source event"
+        target.execute.return_value = "target event"
+        other.execute.return_value = None
+        self.graph.nodes = {"a": source, "b": target, "c": other}
+        for a, b in (("a", "b"), ("b", "c"), ("b", "b"), ("a", "c")):
+            self.graph.run_create_edge(a, b)
+        self.graph.run_execute_node("a")
+        self.graph.run_execute_node("b")
+
+        self.assertTrue(self.graph.run_remove_node("b"))
+        self.assertTrue(self.graph.run_remove_node("b"))
+        self.assertNotIn("b", self.graph.nodes)
+        self.assertNotIn("b", self.graph.step_data)
+        self.assertEqual(list(self.graph.edges), ["a_c"])
+        self.assertEqual(dict(self.graph.edge_graph), {"a": ["c"]})
+        self.graph.run_step_tick()
+        other.execute.assert_called_once_with("source event")
+        self.graph.run_add_node("b")
+        self.assertNotIn("b", self.graph.step_data)
+
+    def test_removing_missing_node_leaves_unrelated_state_unchanged(self):
+        self.graph.run_create_edge("missing", "a")
+        self.assertTrue(self.graph.run_remove_node("missing"))
+        self.assertEqual(list(self.graph.edges), ["missing_a"])
+        self.assertEqual(dict(self.graph.edge_graph), {"missing": ["a"]})
+
+
 class GraphJSONEncoderTests(unittest.TestCase):
     def test_graphs_use_to_dict_even_when_nested(self):
         class CustomGraph(graph.Graph):
@@ -129,6 +306,37 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
         self.socket = Mock()
         self.socket.send = AsyncMock()
         self.command = graph.GraphCommand(self.machine, self.socket, {})
+
+    async def test_execute_node_returns_argument_pack_as_json(self):
+        await self.command.run("init", "demo")
+        await self.command.run("node", "add", "demo", "a")
+        await self.command.run("node", "add", "demo", "b")
+        await self.command.run("edge", "create", "demo", "a", "b")
+        await self.command.run("node", "execute", "demo", "a")
+        self.assertEqual(
+            json.loads(self.socket.send.await_args.args[0]),
+            {"args": [1, 2, 3], "kwargs": {"foo": "bar", "baz": True}},
+        )
+        await self.command.run("start", "demo")
+        await self.command.run("stop", "demo")
+        await self.command.run("get", "demo")
+        snapshot = json.loads(self.socket.send.await_args.args[0])
+        self.assertGreater(snapshot["ticks"], 0)
+
+    async def test_removal_commands_update_graph_in_worker(self):
+        await self.command.run("init", "demo")
+        for node in ("a", "b", "c"):
+            await self.command.run("node", "add", "demo", node)
+        await self.command.run("edge", "create", "demo", "a", "b")
+        await self.command.run("edge", "create", "demo", "b", "c")
+        await self.command.run("node", "del", "demo", "b")
+        self.assertTrue(json.loads(self.socket.send.await_args.args[0]))
+        await self.command.run("get", "demo")
+        snapshot = json.loads(self.socket.send.await_args.args[0])
+        self.assertEqual(snapshot["nodes"], ["a", "c"])
+        self.assertEqual(snapshot["edges"], [])
+        await self.command.run("edge", "del", "demo", "a_b")
+        self.assertTrue(json.loads(self.socket.send.await_args.args[0]))
 
     async def test_help_and_graph_lifecycle(self):
         await self.command.run("?")

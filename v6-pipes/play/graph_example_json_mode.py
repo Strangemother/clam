@@ -46,7 +46,7 @@ commands = (
     ({"command": "graph", "args": ["edge", "del", "g_0", "e_0"]}, .5),
     ({"command": "graph", "args": ["list"]}, .5),
     ({"command": "graph", "args": ["get", "g_0"]}, .5),
-    ({"command": "graph", "args": ["stop", "g_0"]}, 1.5),
+    ({"command": "graph", "args": ["stop", "g_0"]}, 5.5),
     ({"command": "graph", "args": ["get", "g_0"]}, .5),
     ({"command": "graph", "args": ["get", "g_0"]}, .5),
 )
