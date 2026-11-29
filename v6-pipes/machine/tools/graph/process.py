@@ -9,6 +9,18 @@ from .box import GraphBox
 
 
 def run_graph_box(connection):
+    """Runs within a spawned process, with a Pipe connection from
+    the GraphProcess, receiving commands and sending back results.
+
+    The pipe is receives commands from the parent in the form of
+    a command:
+    
+            action, args, kwargs = connection.recv()
+            sent to the 
+            box.connection_recv(action, *args, **kwargs)`
+
+    The result is send back through the pipe.
+    """
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     box = GraphBox()
     try:
@@ -32,7 +44,16 @@ def run_graph_box(connection):
 
 
 class GraphProcess:
-    """Run graph commands sequentially in a server-owned child process."""
+    """Run graph commands sequentially in a server-owned child process.
+
+        async with GraphProcess() as graph_process:
+            async with serve(handle_websocket_connection, 
+                "127.0.0.1", port, ...
+            ) as server:
+                await graph_process.wait()
+                
+    The "Machine" handles on_connect, on_message, and on_disconnect.
+    """
 
     def __init__(self):
         context = multiprocessing.get_context("spawn")

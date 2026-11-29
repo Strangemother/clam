@@ -4,6 +4,13 @@ from .graph import Graph
 
 
 class GraphBox:
+    """Manages multiple graphs and dispatches actions.
+    Called by `.process.run_graph_box()`
+        
+        box = GraphBox()
+        while True:
+            box.step_tick()
+    """
     # stores all the graphs
     def __init__(self):
         self.graphs = {}
@@ -41,6 +48,9 @@ class GraphBox:
         return not (uuid in self.graphs)
 
     def step_tick(self, steps=256):
+        """Step all the running graphs.
+        Called by `.process.run_graph_box()`
+        """
         # print("Stepping ticks")
         for _ in range(steps):
             for graph_id, graph in self.graphs.items():

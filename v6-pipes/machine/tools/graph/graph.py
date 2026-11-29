@@ -35,6 +35,10 @@ class Graph:
     def __str__(self):
         return f"Graph({self.uuid})"
 
+    def send(self, data:dict):
+        """Send data to output."""
+        print("Send", data:dict)
+
     def run_start_clock(self):
         """Run the graph forever"""
         print("Start clock")
@@ -58,6 +62,7 @@ class Graph:
         flowing events. """
         if self.ticks % 10_000_000 == 0:
             print(f"Step {self.ticks:,}")
+            self.send({"ticks": self.ticks})
         return True
     
     def clean_data(self, a, k):
