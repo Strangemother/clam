@@ -5,7 +5,7 @@ import multiprocessing
 import signal
 from concurrent.futures import ThreadPoolExecutor
 
-from .tools.graph import GraphBox
+from .box import GraphBox
 
 
 def run_graph_box(connection):
@@ -22,7 +22,7 @@ def run_graph_box(connection):
                 connection.send((True, None))
                 return
             try:
-                result = box.connection_recv(action, *args)                
+                result = box.connection_recv(action, *args)
                 r = (True, result)
             except (TypeError, ValueError, KeyError) as error:
                 r = (False, str(error))

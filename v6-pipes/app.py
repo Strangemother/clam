@@ -29,8 +29,8 @@ from websockets.exceptions import ConnectionClosedError
 
 from machine import Machine
 from machine import tools
-from machine.graph_process import GraphProcess
 from machine.tools import graph
+from machine.tools.graph import GraphProcess
 
 m = Machine(tools, graph)
 log = logging.getLogger(__name__)
