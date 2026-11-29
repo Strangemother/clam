@@ -104,6 +104,15 @@ class MachineBase:
                 logging.getLogger(__name__).warning(s)
         # Process machinery continues.
         return True
+
+    async def broadcast_graph_messages(self, messages):
+        """Serialize and broadcast messages emitted by graphs and nodes."""
+        for message in messages:
+            if isinstance(message, (str, bytes)):
+                payload = message
+            else:
+                payload = json.dumps(message)
+            await self.broadcast(payload)
     
 
 class Machine(MachineBase):

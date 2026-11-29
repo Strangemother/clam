@@ -7,7 +7,7 @@ import asyncio
 import json
 
 from websockets.asyncio.client import connect
-import parallel
+from play import parallel
 
 
 # The JSON command and delay after the previous response.

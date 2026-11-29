@@ -9,6 +9,7 @@ class Graph:
 
     def __init__(self, **kwargs):
         self.ticks = 0
+        self.messages = ()
         uuid = kwargs.get('uuid')
         if uuid is None:
             uuid = f"g_{id(self)}"
@@ -35,9 +36,15 @@ class Graph:
     def __str__(self):
         return f"Graph({self.uuid})"
 
-    def send(self, data:dict):
-        """Send data to output."""
-        print("Send", data:dict)
+    def send(self, data):
+        """Queue a message for delivery by the graph process."""
+        print("Send", data)
+        self.messages += (data,)
+
+    def drain_messages(self):
+        msgs = self.messages
+        self.messages = ()
+        return msgs
 
     def run_start_clock(self):
         """Run the graph forever"""
@@ -55,7 +62,7 @@ class Graph:
         """Run one step of graph work and steps. tick 1 by default."""
         self.ticks += ticks
         self.perform_step()
-        return True
+        return self.drain_messages()
     
     def perform_step(self):
         """Run a step of the graph, calling nodes with 
@@ -72,7 +79,7 @@ class Graph:
             k['uuid'] = a
         return k
     
-    def run_add_node(self, node:[str, dict], **kwargs):
+    def run_add_node(self, node:(str, dict), **kwargs):
         """Add a node, passing a dict definition"""
         kwargs = self.clean_data(node, kwargs)
         print("Add node", kwargs)

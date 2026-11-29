@@ -14,8 +14,9 @@ from websockets.sync.client import connect as sync_connect
 import app
 from machine import Machine
 from machine.tools import Ping
-from play import play_socket, play_socket_input_messages
-from play import play_socket_multi_message
+from play import input_messages as play_socket_input_messages
+from play import multi_message as play_socket_multi_message
+from play import play_socket
 
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
@@ -129,7 +130,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         async with serve(handler, "127.0.0.1", 0) as server:
             port = server.sockets[0].getsockname()[1]
             code = (
-                "from play import play_socket_input_messages as client\n"
+                "from play import input_messages as client\n"
                 "from websockets.sync.client import connect\n"
                 f"client.connect = lambda _: connect('ws://127.0.0.1:{port}')\n"
                 "client.main()\n"

@@ -51,12 +51,15 @@ class GraphBox:
         """Step all the running graphs.
         Called by `.process.run_graph_box()`
         """
+        messages = ()
         # print("Stepping ticks")
         for _ in range(steps):
             for graph_id, graph in self.graphs.items():
                 if not graph.running:
                     continue
-                graph.run_step_tick()
+                _messages = graph.run_step_tick()
+                messages += _messages
+        return messages
 
     def node(self, action, gid, nid=None, **kwargs):
         """Call upon a graph.run_X_node method

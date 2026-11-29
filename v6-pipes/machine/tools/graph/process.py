@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from .box import GraphBox
 
 
-def run_graph_box(connection):
+def run_graph_box(connection, event_connection):
     """Runs within a spawned process, with a Pipe connection from
     the GraphProcess, receiving commands and sending back results.
 
@@ -25,7 +25,10 @@ def run_graph_box(connection):
     box = GraphBox()
     try:
         while True:
-            box.step_tick()
+            # a tuple of graph 'send' messages
+            messages = box.step_tick()
+            if messages:
+                event_connection.send(messages)
             if not connection.poll():
                 continue
 
@@ -41,6 +44,7 @@ def run_graph_box(connection):
             connection.send(r)
     finally:
         connection.close()
+        event_connection.close()
 
 
 class GraphProcess:
@@ -58,8 +62,12 @@ class GraphProcess:
     def __init__(self):
         context = multiprocessing.get_context("spawn")
         self.connection, self.child_connection = context.Pipe()
+        self.event_connection, self.child_event_connection = context.Pipe(
+            duplex=False
+        )
         self.process = context.Process(
-            target=run_graph_box, args=(self.child_connection,)
+            target=run_graph_box,
+            args=(self.child_connection, self.child_event_connection),
         )
         self.executor = ThreadPoolExecutor(max_workers=1)
 
@@ -69,10 +77,13 @@ class GraphProcess:
         except (OSError, RuntimeError):
             self.connection.close()
             self.child_connection.close()
+            self.event_connection.close()
+            self.child_event_connection.close()
             self.executor.shutdown(wait=True)
             self.process.close()
             raise
         self.child_connection.close()
+        self.child_event_connection.close()
         ready = False
         try:
             await asyncio.wait_for(self.request("ready"), 5)
@@ -101,6 +112,15 @@ class GraphProcess:
             self.executor, self._request, action, args, kwargs
         )
 
+    async def forward_events(self, handler):
+        """Read child event batches and pass them to an async parent handler."""
+        while True:
+            try:
+                messages = await asyncio.to_thread(self.event_connection.recv)
+            except (EOFError, OSError):
+                return
+            await handler(messages)
+
     async def wait(self):
         await asyncio.to_thread(self.process.join)
         raise RuntimeError(
@@ -123,6 +143,7 @@ class GraphProcess:
                 if error is None:
                     error = RuntimeError("Graph process did not stop")
             self.connection.close()
+            self.event_connection.close()
             await asyncio.to_thread(self.executor.shutdown, wait=True)
             self.process.close()
         if error is not None:

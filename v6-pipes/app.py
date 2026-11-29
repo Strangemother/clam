@@ -60,6 +60,12 @@ async def handle_connection(socket):
 async def run(port):
     async with GraphProcess() as graph_process:
         m.graph_process = graph_process
+        event_handler = getattr(m, "broadcast_graph_messages", None)
+        event_task = (
+            asyncio.create_task(graph_process.forward_events(event_handler))
+            if event_handler is not None
+            else None
+        )
         try:
             async with serve(
                 handle_connection, "127.0.0.1", port,
@@ -70,6 +76,9 @@ async def run(port):
                 await graph_process.wait()
         finally:
             m.graph_process = None
+            if event_task is not None:
+                event_task.cancel()
+                await asyncio.gather(event_task, return_exceptions=True)
 
 
 if __name__ == "__main__":

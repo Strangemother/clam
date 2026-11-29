@@ -104,6 +104,24 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await machine.digest_content(socket, content))
         self.assertEqual(calls, [(('positional',), {"option": "value"})])
 
+    async def test_graph_messages_broadcast_text_and_json(self):
+        machine = Machine()
+        first = Mock()
+        first.send = AsyncMock()
+        second = Mock()
+        second.send = AsyncMock()
+        machine.sockets.update((first, second))
+
+        await machine.broadcast_graph_messages(
+            ("some message", {"ticks": 3000})
+        )
+
+        for socket in (first, second):
+            self.assertEqual(
+                [call.args[0] for call in socket.send.await_args_list],
+                ["some message", '{"ticks": 3000}'],
+            )
+
     async def test_tool_errors_are_reported(self):
         class Failing(Tool):
             async def run(self, *args):

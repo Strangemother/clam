@@ -27,7 +27,10 @@ class GraphBoxTests(unittest.TestCase):
     def test_create_list_get_and_delete(self):
         first = self.box.init(uuid="g_0")
         named = self.box.init("demo")
-        self.assertEqual(first.to_dict(), {"uuid": "g_0", "ticks": 0})
+        self.assertEqual(
+            first.to_dict(),
+            {"uuid": "g_0", "ticks": 0, "nodes": [], "edges": []},
+        )
         self.assertEqual(self.box.list(), ["g_0", "demo"])
         self.assertIs(self.box.get("g_0"), first)
         self.assertIs(self.box.get("demo"), named)
@@ -101,8 +104,14 @@ class GraphJSONEncoderTests(unittest.TestCase):
         self.assertEqual(
             json.loads(encoded),
             {"graphs": [
-                {"id": "parent", "nested": {"uuid": "child", "ticks": 0}},
-                {"uuid": "second", "ticks": 0},
+                {
+                    "id": "parent",
+                    "nested": {
+                        "uuid": "child", "ticks": 0,
+                        "nodes": [], "edges": [],
+                    },
+                },
+                {"uuid": "second", "ticks": 0, "nodes": [], "edges": []},
             ]},
         )
 
@@ -136,12 +145,12 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
         await self.command.run("init", "demo")
         self.assertEqual(
             json.loads(self.socket.send.await_args.args[0]),
-            {"uuid": "demo", "ticks": 0},
+            {"uuid": "demo", "ticks": 0, "nodes": [], "edges": []},
         )
         for args in (
             ("node", "add", "demo", "node-1"),
             ("node", "del", "demo", "node-1"),
-            ("edge", "add", "demo", "edge-1"),
+            ("edge", "create", "demo", "node-1", "node-2"),
             ("edge", "del", "demo", "edge-1"),
         ):
             await self.command.run(*args)
@@ -210,7 +219,11 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
                     await socket.send("/graph init demo")
                     response = await asyncio.wait_for(socket.recv(), 1)
                     self.assertEqual(
-                        json.loads(response), {"uuid": "demo", "ticks": 0}
+                        json.loads(response),
+                        {
+                            "uuid": "demo", "ticks": 0,
+                            "nodes": [], "edges": [],
+                        },
                     )
                     await socket.send("/graph start demo")
                     response = await asyncio.wait_for(socket.recv(), 1)
@@ -262,7 +275,8 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
         transcript = output.getvalue()
         self.assertIn("Response: /alt-mode", transcript)
         self.assertIn(
-            'Response: {"uuid": "demo", "ticks": 0}', transcript
+            'Response: {"uuid": "demo", "ticks": 0, "nodes": [], "edges": []}',
+            transcript,
         )
         self.assertEqual(
             transcript.count('Response: {"uuid": "demo", "ok": true}'), 2
@@ -313,7 +327,7 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
                         sequence=(
                             ({"command": "graph", "args": ["init", "demo"]}, 0),
                             ({"command": "graph", "args": ["node", "add", "demo", "n_0"]}, 0),
-                            ({"command": "graph", "args": ["edge", "add", "demo", "e_0"]}, 0),
+                            ({"command": "graph", "args": ["edge", "create", "demo", "n_0", "n_1"]}, 0),
                             ({"command": "graph", "args": ["node", "del", "demo", "n_0"]}, 0),
                             ({"command": "graph", "args": ["edge", "del", "demo", "e_0"]}, 0),
                         ),
@@ -321,7 +335,10 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
 
         transcript = output.getvalue()
         self.assertNotIn("/alt-mode", transcript)
-        self.assertIn('Response: {"uuid": "demo", "ticks": 0}', transcript)
+        self.assertIn(
+            'Response: {"uuid": "demo", "ticks": 0, "nodes": [], "edges": []}',
+            transcript,
+        )
         self.assertEqual(transcript.count("Response: true"), 4)
 
 
@@ -429,7 +446,13 @@ class GraphProcessTests(unittest.IsolatedAsyncioTestCase):
                     created = json.loads(
                         await asyncio.wait_for(first.recv(), 1)
                     )
-                    self.assertEqual(created, {"uuid": "demo", "ticks": 0})
+                    self.assertEqual(
+                        created,
+                        {
+                            "uuid": "demo", "ticks": 0,
+                            "nodes": [], "edges": [],
+                        },
+                    )
                     await first.send("/graph start demo")
                     await asyncio.wait_for(first.recv(), 1)
                     with self.assertRaises(asyncio.TimeoutError):
@@ -454,3 +477,36 @@ class GraphProcessTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(
                 pid, [child.pid for child in multiprocessing.active_children()]
             )
+
+    async def test_graph_send_reaches_connected_websocket_client(self):
+        machine = Machine(tools, graph)
+        machine.broadcast_mode = False
+        with (
+            patch.object(app, "m", machine),
+            patch.object(app.log, "info") as info,
+        ):
+            task = asyncio.create_task(app.run(0))
+            try:
+                for _ in range(500):
+                    if info.called:
+                        break
+                    await asyncio.sleep(0.01)
+                self.assertTrue(info.called)
+                port = info.call_args.args[1]
+                async with connect(
+                    f"ws://127.0.0.1:{port}/socket"
+                ) as socket:
+                    await machine.graph_process.request(
+                        "init",
+                        uuid="event-source",
+                        start=True,
+                        ticks=9_999_999,
+                    )
+                    message = await asyncio.wait_for(socket.recv(), 1)
+                    self.assertEqual(
+                        json.loads(message), {"ticks": 10_000_000}
+                    )
+            finally:
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
