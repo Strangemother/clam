@@ -9,7 +9,7 @@ from .graph import GraphJSONEncoder
 class GraphCommand(Tool):
     command = "graph"
 
-    async def run(self, *args):
+    async def run(self, *args, **kwargs):
         """Call to graph tools:
 
             /graph init [id]
@@ -37,7 +37,7 @@ class GraphCommand(Tool):
         name = f"run_{cmd}"
         method = getattr(self, name) if hasattr(self, name) else None
         if method:
-            return await method(*args[1:])
+            return await method(*args[1:], **kwargs)
         print("Unknown command", cmd)
         # return None
 
@@ -62,14 +62,14 @@ class GraphCommand(Tool):
         sd = json.dumps(data, cls=GraphJSONEncoder)
         await self.socket.send(sd)
 
-    async def graph_request(self, action, *args):
+    async def graph_request(self, action, *args, **kwargs):
         if self.machine.graph_process is None:
             raise RuntimeError("Graph process is not running")
-        return await self.machine.graph_process.request(action, *args)
+        return await self.machine.graph_process.request(action, *args, **kwargs)
 
-    async def run_init(self, uuid=None, *args):
-        print("Init graph", uuid)
-        graph = await self.graph_request("init", uuid)
+    async def run_init(self, *args, **kwargs):
+        print("graph-tool::run_init", args, kwargs)
+        graph = await self.graph_request("init", *args, **kwargs)
         await self.send_dict_type(graph)
 
     async def run_list(self, *args):
@@ -77,12 +77,12 @@ class GraphCommand(Tool):
         # return "graph list"
         await self.send_list_type(await self.graph_request("list"))
 
-    async def run_node(self, *args):
-        res = await self.graph_request("node", *args)
+    async def run_node(self, *args, **kwargs):
+        res = await self.graph_request("node", *args, **kwargs)
         await self.send_dict_type(res)
 
-    async def run_edge(self, *args):
-        res = await self.graph_request("edge", *args)
+    async def run_edge(self, *args, **kwargs):
+        res = await self.graph_request("edge", *args, **kwargs)
         await self.send_dict_type(res)
 
     async def run_get(self, uuid, *args):

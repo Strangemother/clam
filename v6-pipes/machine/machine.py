@@ -6,6 +6,8 @@ Generally it's the easy catch-all. Consider it a router or a super manager.
 """
 
 import logging
+import json 
+import inspect
 
 from websockets.exceptions import ConnectionClosed
 
@@ -103,8 +105,6 @@ class MachineBase:
         # Process machinery continues.
         return True
     
-import json 
-import inspect
 
 class Machine(MachineBase):
     """An async machine callback actives a commander of 
@@ -133,11 +133,29 @@ class Machine(MachineBase):
                 self.tool_classes[t.command_name()] = t
         print('loaded tools', self.tool_classes.keys())
 
+    async def message_generic_callback(self, socket, message):
+        """Dispatch JSON command objects without requiring alt mode."""
+        try:
+            content = json.loads(message)
+        except (json.JSONDecodeError, TypeError, UnicodeDecodeError):
+            content = None
+
+        if (
+            isinstance(content, dict)
+            and isinstance(content.get("command"), str)
+            and isinstance(content.get("args", []), list)
+        ):
+            content.setdefault("args", [])
+            return await self.digest_content(socket, content)
+
+        await super().message_generic_callback(socket, message)
+
     async def message_alt_callback(self, socket, message:[str, bytes]):
         """The socket has sent an alt command.
         Digest the content and continue..."""
         print("Alt callback", message)
         content = self.message_to_json(message)
+
         await self.digest_content(socket, content)
 
     def message_to_json(self, message):
@@ -147,6 +165,7 @@ class Machine(MachineBase):
             content = content.decode()
         elif type(content) is str:
             content = content.strip() 
+            
         if content[0] == '{':
             print("Looks like JSON")
             content = json.loads(content)
@@ -200,9 +219,12 @@ class Machine(MachineBase):
             await socket.send("No tool found\n")
             return False
         args = content.get('args', [])
+        kwargs = content.get('kwargs', {})
         tool = tool_class(self, socket, content)
         try:
-            await tool.run(*args)
+            if not isinstance(kwargs, dict):
+                raise TypeError("'kwargs' must be an object")
+            await tool.run(*args, **kwargs)
         except safe_errors as e:
             print("Error", e)
             await socket.send(f"Error occurred:\n {e}")

@@ -17,12 +17,12 @@ def run_graph_box(connection):
             if not connection.poll():
                 continue
 
-            action, args = connection.recv()
+            action, args, kwargs = connection.recv()
             if action == "shutdown":
                 connection.send((True, None))
                 return
             try:
-                result = box.connection_recv(action, *args)
+                result = box.connection_recv(action, *args, **kwargs)
                 r = (True, result)
             except (TypeError, ValueError, KeyError) as error:
                 r = (False, str(error))
@@ -64,9 +64,9 @@ class GraphProcess:
     async def __aexit__(self, _exc_type, _exc, _traceback):
         await self.close()
 
-    def _request(self, action, args):
+    def _request(self, action, args, kwargs):
         try:
-            self.connection.send((action, args))
+            self.connection.send((action, args, kwargs))
             success, result = self.connection.recv()
         except (EOFError, OSError) as error:
             raise RuntimeError("Graph process disconnected") from error
@@ -74,10 +74,10 @@ class GraphProcess:
             raise ValueError(result)
         return result
 
-    async def request(self, action, *args):
+    async def request(self, action, *args, **kwargs):
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(
-            self.executor, self._request, action, args
+            self.executor, self._request, action, args, kwargs
         )
 
     async def wait(self):

@@ -5,7 +5,7 @@ runs this:
     < /alt-mode
     > /graph ?
     delete, get, help, init, list, start, stop
-    > /graph init
+    > /graph init g_0
     {"uuid": "g_0", "ticks": 0}
     > /graph start g_0
     {"uuid": "g_0", "ok": true}
@@ -37,7 +37,7 @@ from websockets.asyncio.client import connect
 #  ("/graph stop g_0", 1.5), # runs 1.5 seconds after the previous response.
 commands = (
     ("/graph ?", .5),
-    ("/graph init", .5),
+    ("/graph init g_0", .5),
     ("/graph start g_0", .5),
     ("/graph ?", .5),
     ("/graph list", .5),

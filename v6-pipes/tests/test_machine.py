@@ -54,6 +54,21 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(machine.tool_classes["ping"], Ping)
         self.assertIs(machine.tool_classes["graph"], graph.GraphCommand)
 
+    async def test_json_command_dispatches_without_alt_mode(self):
+        machine = Machine([Ping])
+        machine.broadcast_mode = False
+        socket = Mock()
+        socket.send = AsyncMock()
+
+        await machine.message_generic_callback(
+            socket, '{"command":"ping","args":[]}'
+        )
+        socket.send.assert_awaited_once_with("pong")
+
+        socket.send.reset_mock()
+        await machine.message_generic_callback(socket, "hello")
+        socket.send.assert_awaited_once_with("hello")
+
     async def test_registered_tool_receives_socket_content_and_arguments(self):
         calls = []
 
@@ -71,6 +86,23 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
         content = {"command": "capture"}
         self.assertTrue(await machine.digest_content(socket, content))
         self.assertEqual(calls[-1], (socket, content, ()))
+
+    async def test_registered_tool_receives_keyword_arguments(self):
+        calls = []
+
+        class Capture(Tool):
+            async def run(self, *args, **kwargs):
+                calls.append((args, kwargs))
+
+        machine = Machine([Capture])
+        socket = Mock()
+        content = {
+            "command": "capture",
+            "args": ["positional"],
+            "kwargs": {"option": "value"},
+        }
+        self.assertTrue(await machine.digest_content(socket, content))
+        self.assertEqual(calls, [(('positional',), {"option": "value"})])
 
     async def test_tool_errors_are_reported(self):
         class Failing(Tool):

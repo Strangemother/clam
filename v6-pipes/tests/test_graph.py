@@ -15,7 +15,9 @@ from machine import Machine
 from machine import tools
 from machine.tools import graph
 from machine.tools.graph import GraphProcess
-from play import graph_example
+from play import graph_example_alt_mode
+from play import graph_example_extra_params
+from play import graph_example_json_mode
 
 
 class GraphBoxTests(unittest.TestCase):
@@ -23,7 +25,7 @@ class GraphBoxTests(unittest.TestCase):
         self.box = graph.GraphBox()
 
     def test_create_list_get_and_delete(self):
-        first = self.box.init()
+        first = self.box.init(uuid="g_0")
         named = self.box.init("demo")
         self.assertEqual(first.to_dict(), {"uuid": "g_0", "ticks": 0})
         self.assertEqual(self.box.list(), ["g_0", "demo"])
@@ -34,8 +36,18 @@ class GraphBoxTests(unittest.TestCase):
         self.assertIsNone(self.box.get("demo"))
         self.assertEqual(self.box.list(), ["g_0"])
 
+    def test_init_accepts_positional_and_keyword_arguments(self):
+        positional = self.box.init("positional", start=False, label="pos")
+        keyword = self.box.init(uuid="keyword", start=True, label="kw")
+        self.assertEqual(positional.uuid, "positional")
+        self.assertFalse(positional.running)
+        self.assertEqual(positional.label, "pos")
+        self.assertEqual(keyword.uuid, "keyword")
+        self.assertTrue(keyword.running)
+        self.assertEqual(keyword.label, "kw")
+
     def test_graph_clock_controls_and_step(self):
-        item = self.box.init("demo")
+        item = self.box.init("demo", start=True)
         self.assertTrue(item.running)
         self.assertTrue(self.box.stop("demo"))
         self.assertFalse(item.running)
@@ -54,13 +66,14 @@ class GraphBoxTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Graph does not exist: missing"):
             self.box.stop("missing")
 
-    @unittest.expectedFailure
     def test_generated_id_does_not_overwrite_existing_graph(self):
-        self.box.init()
+        first = self.box.init()
         existing = self.box.init()
-        self.box.delete("g_0")
-        self.box.init()
-        self.assertIs(self.box.get("g_1"), existing)
+        self.box.delete(first.uuid)
+        created = self.box.init()
+        self.assertIs(self.box.get(existing.uuid), existing)
+        self.assertIs(self.box.get(created.uuid), created)
+        self.assertNotEqual(created.uuid, existing.uuid)
 
     def test_duplicate_named_id_does_not_overwrite_existing_graph(self):
         existing = self.box.init("demo")
@@ -73,9 +86,17 @@ class GraphJSONEncoderTests(unittest.TestCase):
     def test_graphs_use_to_dict_even_when_nested(self):
         class CustomGraph(graph.Graph):
             def to_dict(self):
-                return {"id": self.uuid, "nested": graph.Graph("child")}
+                return {
+                    "id": self.uuid,
+                    "nested": graph.Graph(uuid="child"),
+                }
 
-        data = {"graphs": [CustomGraph("parent"), graph.Graph("second")]}
+        data = {
+            "graphs": [
+                CustomGraph(uuid="parent"),
+                graph.Graph(uuid="second"),
+            ]
+        }
         encoded = json.dumps(data, cls=graph.GraphJSONEncoder)
         self.assertEqual(
             json.loads(encoded),
@@ -168,7 +189,7 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(
                         await asyncio.wait_for(socket.recv(), 1), "/alt-mode"
                     )
-                    await socket.send("/graph init")
+                    await socket.send("/graph init g_0")
                     response = await asyncio.wait_for(socket.recv(), 1)
                     self.assertEqual(json.loads(response)["uuid"], "g_0")
                     await socket.send("/graph start g_0")
@@ -190,6 +211,11 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
                     response = await asyncio.wait_for(socket.recv(), 1)
                     self.assertEqual(
                         json.loads(response), {"uuid": "demo", "ticks": 0}
+                    )
+                    await socket.send("/graph start demo")
+                    response = await asyncio.wait_for(socket.recv(), 1)
+                    self.assertEqual(
+                        json.loads(response), {"uuid": "demo", "ok": True}
                     )
                     await socket.send(
                         '{"command":"graph","args":["get","demo"]}'
@@ -223,7 +249,7 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
                 port = server.sockets[0].getsockname()[1]
                 output = StringIO()
                 with redirect_stdout(output):
-                    await graph_example.play(
+                    await graph_example_alt_mode.play(
                         f"ws://127.0.0.1:{port}/socket",
                         sequence=(
                             ("/graph init demo", 0),
@@ -243,8 +269,78 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("Disconnected", transcript)
 
+    async def test_json_kwargs_reach_graph_init_through_websocket(self):
+        machine = self.machine
+        machine.broadcast_mode = False
+        with patch.object(app, "m", machine):
+            async with serve(
+                app.handle_connection, "127.0.0.1", 0,
+                process_request=app.process_request,
+            ) as server:
+                port = server.sockets[0].getsockname()[1]
+                async with connect(f"ws://127.0.0.1:{port}/socket") as socket:
+                    await socket.send(json.dumps({
+                        "command": "graph",
+                        "args": ["init"],
+                        "kwargs": {
+                            "uuid": "keyword-graph",
+                            "start": False,
+                            "label": "from-json",
+                        },
+                    }))
+                    response = json.loads(
+                        await asyncio.wait_for(socket.recv(), 1)
+                    )
+                    self.assertEqual(response["uuid"], "keyword-graph")
+
+        created = await self.worker.request("get", "keyword-graph")
+        self.assertFalse(created.running)
+        self.assertEqual(created.label, "from-json")
+
+    async def test_json_graph_example_runs_without_alt_mode(self):
+        machine = self.machine
+        machine.broadcast_mode = False
+        with patch.object(app, "m", machine):
+            async with serve(
+                app.handle_connection, "127.0.0.1", 0,
+                process_request=app.process_request,
+            ) as server:
+                port = server.sockets[0].getsockname()[1]
+                output = StringIO()
+                with redirect_stdout(output):
+                    await graph_example_json_mode.play(
+                        f"ws://127.0.0.1:{port}/socket",
+                        sequence=(
+                            ({"command": "graph", "args": ["init", "demo"]}, 0),
+                            ({"command": "graph", "args": ["node", "add", "demo", "n_0"]}, 0),
+                            ({"command": "graph", "args": ["edge", "add", "demo", "e_0"]}, 0),
+                            ({"command": "graph", "args": ["node", "del", "demo", "n_0"]}, 0),
+                            ({"command": "graph", "args": ["edge", "del", "demo", "e_0"]}, 0),
+                        ),
+                    )
+
+        transcript = output.getvalue()
+        self.assertNotIn("/alt-mode", transcript)
+        self.assertIn('Response: {"uuid": "demo", "ticks": 0}', transcript)
+        self.assertEqual(transcript.count("Response: true"), 4)
+
 
 class GraphProcessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_request_passes_args_and_kwargs(self):
+        async with GraphProcess() as worker:
+            positional = await worker.request(
+                "init", "positional", start=False, label="pos"
+            )
+            keyword = await worker.request(
+                "init", uuid="keyword", start=True, label="kw"
+            )
+            self.assertEqual(positional.uuid, "positional")
+            self.assertFalse(positional.running)
+            self.assertEqual(positional.label, "pos")
+            self.assertEqual(keyword.uuid, "keyword")
+            self.assertTrue(keyword.running)
+            self.assertEqual(keyword.label, "kw")
+
     async def test_process_ticks_independently_and_stops_with_owner(self):
         async with GraphProcess() as worker:
             pid = worker.process.pid
@@ -252,6 +348,7 @@ class GraphProcessTests(unittest.IsolatedAsyncioTestCase):
             created = await worker.request("init", "demo")
             self.assertIsInstance(created, graph.Graph)
             self.assertEqual((created.uuid, created.ticks), ("demo", 0))
+            await worker.request("start", "demo")
             first = await worker.request("get", "demo")
             await asyncio.sleep(0.05)
             second = await worker.request("get", "demo")
@@ -333,6 +430,8 @@ class GraphProcessTests(unittest.IsolatedAsyncioTestCase):
                         await asyncio.wait_for(first.recv(), 1)
                     )
                     self.assertEqual(created, {"uuid": "demo", "ticks": 0})
+                    await first.send("/graph start demo")
+                    await asyncio.wait_for(first.recv(), 1)
                     with self.assertRaises(asyncio.TimeoutError):
                         await asyncio.wait_for(second.recv(), 0.1)
                     await second.send("/graph get demo")

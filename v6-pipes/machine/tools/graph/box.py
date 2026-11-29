@@ -8,13 +8,15 @@ class GraphBox:
     def __init__(self):
         self.graphs = {}
 
-    def init(self, uuid=None):
-        if uuid in self.graphs:
+    def init(self, uuid=None, **kwargs):
+        if uuid is not None:
+            kwargs["uuid"] = uuid
+        graph_uuid = kwargs.get("uuid")
+        if graph_uuid in self.graphs:
             raise ValueError("Graph exists")
-        if uuid is None:
-            uuid = f"g_{len(self.graphs)}"
-        self.graphs[uuid] = Graph(uuid=uuid)
-        return self.graphs[uuid]
+        g = Graph(**kwargs)
+        self.graphs[g.uuid] = g
+        return g
 
     def list(self):
         return list(self.graphs.keys())
@@ -46,7 +48,7 @@ class GraphBox:
                     continue
                 graph.run_step_tick()
 
-    def node(self, action, gid, nid=None):
+    def node(self, action, gid, nid=None, **kwargs):
         """Call upon a graph.run_X_node method
         return a dict result for socket response.
         """
@@ -61,7 +63,7 @@ class GraphBox:
 
         # call to graph.run_[add]_node
         if hasattr(graph, fname):
-            return getattr(graph, fname)(nid)
+            return getattr(graph, fname)(nid, **kwargs)
         else:
             return {
                     "ok": False, 
@@ -75,9 +77,9 @@ class GraphBox:
                 "rm": "remove",
             }.get(cmd, cmd)
     
-    def edge(self, action, gid, eid=None):
+    def edge(self, action, gid, *args, **kwargs):
         """Call upon a graph.run_X_edge method."""
-        print('edge', action, 'to', gid)
+        print('box:: edge', action, 'to', args)
         graph = self.get(gid)
         action = self.command_to_action(action)
         fname = f'run_{action}_edge'
@@ -87,10 +89,10 @@ class GraphBox:
             return {"ok": False, "reason": f"missing graph {gid}"}
 
         if hasattr(graph, fname):
-            return getattr(graph, fname)(eid)
+            return getattr(graph, fname)(*args, **kwargs)
         return {"ok": False, "reason": f"no method for action: {action}"}
 
-    def connection_recv(self, action, *args):
+    def connection_recv(self, action, *args, **kwargs):
         fmap = {
             "ready": None,
             # "init": self.init, #(*args)
@@ -101,9 +103,9 @@ class GraphBox:
 
         if not (action in fmap):
             if hasattr(self, action):
-                return getattr(self, action)(*args)
+                return getattr(self, action)(*args, **kwargs)
             raise ValueError(f"Unknown graph action: {action}")
 
         func = fmap.get(action)
         if func:
-            return func(*args)
+            return func(*args, **kwargs)
