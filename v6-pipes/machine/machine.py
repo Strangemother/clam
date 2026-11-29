@@ -11,6 +11,8 @@ import inspect
 
 from websockets.exceptions import ConnectionClosed
 
+from .tools.graph.graph import GraphJSONEncoder
+
 
 class MachineBase:
     """Examples use an open server-side socket and an async function."""
@@ -111,7 +113,7 @@ class MachineBase:
             if isinstance(message, (str, bytes)):
                 payload = message
             else:
-                payload = json.dumps(message)
+                payload = json.dumps(message, cls=GraphJSONEncoder)
             await self.broadcast(payload)
     
 

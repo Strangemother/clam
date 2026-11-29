@@ -4,6 +4,8 @@ from io import StringIO
 import json
 import multiprocessing
 import os
+import subprocess
+import sys
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -19,6 +21,8 @@ from machine.tools.graph.graph import ArgsKwargs
 from play import graph_example_alt_mode
 from play import graph_example_extra_params
 from play import graph_example_json_mode
+from play import graph_example_strings
+from play import graph_example_strings_socket
 
 
 class GraphBoxTests(unittest.TestCase):
@@ -110,6 +114,39 @@ class GraphExecutionTests(unittest.TestCase):
         self.graph.run_step_tick()
         second.execute.assert_called_once()
         third.execute.assert_called_once()
+
+    def test_leaf_results_are_handled_once_on_the_next_step(self):
+        source, leaf = Mock(), Mock()
+        result = ArgsKwargs(1, foo="bar")
+        source.execute.side_effect = ["first", "second"]
+        leaf.execute.side_effect = [result, "other"]
+        self.graph.nodes = {"a": source, "b": leaf}
+        self.graph.run_create_edge("a", "b")
+        self.graph.on_leaf_event = Mock()
+
+        self.graph.run_execute_node("a")
+        self.graph.run_execute_node("a")
+        self.graph.run_step_tick()
+        self.graph.on_leaf_event.assert_not_called()
+        self.graph.run_step_tick()
+        self.assertEqual(
+            self.graph.on_leaf_event.call_args_list,
+            [unittest.mock.call("b", result), unittest.mock.call("b", "other")],
+        )
+        self.graph.run_step_tick()
+        self.assertEqual(self.graph.on_leaf_event.call_count, 2)
+
+    def test_removed_edge_leaves_pending_result_at_leaf(self):
+        source = Mock()
+        source.execute.return_value = "event"
+        self.graph.nodes = {"a": source}
+        self.graph.run_create_edge("a", "b")
+        self.graph.on_leaf_event = Mock()
+
+        self.graph.run_execute_node("a")
+        self.graph.run_remove_edge("a_b")
+        self.graph.run_step_tick()
+        self.graph.on_leaf_event.assert_called_once_with("a", "event")
 
     def test_multiple_events_fan_out_and_unpack_arguments(self):
         source = Mock()
@@ -213,6 +250,30 @@ class GraphExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing"):
             self.graph.run_execute_node("missing")
 
+    def test_node_and_opt_in_leaf_events(self):
+        self.graph.emit_leaf_events = True
+        self.graph.run_add_node("A")
+        self.assertEqual(self.graph.run_execute_node("A"), "A")
+        self.assertEqual(self.graph.run_execute_node("A", "start"), "start A")
+        self.assertEqual(self.graph.run_step_tick(), (
+            {"event": "leaf", "graph": "demo", "node": "A", "result": "A"},
+            {
+                "event": "leaf", "graph": "demo",
+                "node": "A", "result": "start A",
+            },
+        ))
+
+    def test_node_accepts_extra_args_and_kwargs(self):
+        self.graph.run_add_node("A")
+        self.assertEqual(
+            self.graph.run_execute_node("A", "first", "extra", option=True),
+            "first A",
+        )
+        self.assertEqual(
+            self.graph.run_execute_node("A", text="keyword", option=True),
+            "keyword A",
+        )
+
     def test_remove_edge_updates_routing_and_is_idempotent(self):
         source, left, right = Mock(), Mock(), Mock()
         source.execute.return_value = "event"
@@ -262,6 +323,216 @@ class GraphExecutionTests(unittest.TestCase):
         self.assertEqual(dict(self.graph.edge_graph), {"missing": ["a"]})
 
 
+class GraphStringExampleTests(unittest.TestCase):
+    def test_branching_graph_reports_both_leaf_strings(self):
+        output = StringIO()
+        with redirect_stdout(output):
+            graph_example_strings.main()
+        leaves = [
+            line for line in output.getvalue().splitlines()
+            if line.startswith("Leaf event ")
+        ]
+        self.assertEqual(
+            leaves, ['Leaf event from "C": A B C', 'Leaf event from "D": A B D']
+        )
+
+    def test_example_runs_directly_from_another_directory(self):
+        project = os.path.dirname(os.path.dirname(__file__))
+        script = os.path.join(project, "play", "graph_example_strings.py")
+        result = subprocess.run(
+            [sys.executable, "-I", script],
+            cwd=os.path.dirname(__file__),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        leaves = [
+            line for line in result.stdout.splitlines()
+            if line.startswith("Leaf event ")
+        ]
+        self.assertEqual(
+            leaves, ['Leaf event from "C": A B C', 'Leaf event from "D": A B D']
+        )
+
+
+class GraphStringSocketExampleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_example_uses_edited_connections(self):
+        connections = (
+            ("start", "middle"),
+            ("middle", "left"),
+            ("middle", "right"),
+            ("left", "finish"),
+            ("right", "finish"),
+            ("middle", "end"),
+            ("middle", "end"),
+        )
+        responses = [
+            {"uuid": "demo"},
+            *([True] * 12),
+            {"uuid": "demo", "ok": True},
+            "start",
+            {
+                "event": "leaf", "graph": "demo",
+                "node": "finish", "result": "start middle left finish",
+            },
+            {
+                "event": "leaf", "graph": "demo",
+                "node": "end", "result": "start middle end",
+            },
+            {
+                "event": "leaf", "graph": "demo",
+                "node": "finish", "result": "start middle right finish",
+            },
+            {"uuid": "demo", "ok": True},
+        ]
+        socket = Mock()
+        socket.send = AsyncMock()
+        socket.recv = AsyncMock(side_effect=[json.dumps(r) for r in responses])
+        connection = AsyncMock()
+        connection.__aenter__.return_value = socket
+        output = StringIO()
+        with (
+            patch.object(
+                graph_example_strings_socket, "connections", connections
+            ),
+            patch.object(
+                graph_example_strings_socket, "connect",
+                return_value=connection,
+            ),
+            redirect_stdout(output),
+        ):
+            await graph_example_strings_socket.play(graph_id="demo")
+        commands = [
+            json.loads(call.args[0])["args"]
+            for call in socket.send.await_args_list
+        ]
+        self.assertEqual(
+            [c[3] for c in commands if c[:2] == ["node", "add"]],
+            ["start", "middle", "left", "right", "finish", "end"],
+        )
+        self.assertEqual(
+            [tuple(c[3:]) for c in commands if c[:2] == ["edge", "create"]],
+            list(dict.fromkeys(connections)),
+        )
+        self.assertIn(["node", "execute", "demo", "start"], commands)
+        self.assertEqual(output.getvalue().count('Leaf event from "finish"'), 2)
+        self.assertIn(
+            'Leaf event from "end": start middle end', output.getvalue()
+        )
+
+    async def test_example_rejects_cycles_before_connecting(self):
+        with (
+            patch.object(
+                graph_example_strings_socket, "connections",
+                (("A", "B"), ("B", "A")),
+            ),
+            patch.object(graph_example_strings_socket, "connect") as connect,
+        ):
+            with self.assertRaisesRegex(ValueError, "Cycle in example graph"):
+                await graph_example_strings_socket.play()
+            connect.assert_not_called()
+
+    async def test_leaf_event_can_arrive_before_command_response(self):
+        socket = Mock()
+        socket.send = AsyncMock()
+        responses = [
+            {"uuid": "demo"},
+            *([True] * 12),
+            {"uuid": "demo", "ok": True},
+            {
+                "event": "leaf", "graph": "demo",
+                "node": "F", "result": "A B C E F",
+            },
+            "A",
+            {
+                "event": "leaf", "graph": "demo",
+                "node": "F", "result": "A B D E F",
+            },
+            {"uuid": "demo", "ok": True},
+        ]
+        socket.recv = AsyncMock(side_effect=[json.dumps(r) for r in responses])
+        connection = AsyncMock()
+        connection.__aenter__.return_value = socket
+        output = StringIO()
+        with (
+            patch.object(
+                graph_example_strings_socket, "connect",
+                return_value=connection,
+            ),
+            redirect_stdout(output),
+        ):
+            await graph_example_strings_socket.play(graph_id="demo")
+        self.assertIn('Leaf event from "F": A B C E F', output.getvalue())
+        self.assertIn('Leaf event from "F": A B D E F', output.getvalue())
+
+    async def test_example_reports_failed_graph_command(self):
+        socket = Mock()
+        socket.send = AsyncMock()
+        socket.recv = AsyncMock(return_value=json.dumps({
+            "ok": False, "reason": "missing graph",
+        }))
+        connection = AsyncMock()
+        connection.__aenter__.return_value = socket
+        with patch.object(
+            graph_example_strings_socket, "connect", return_value=connection
+        ):
+            with self.assertRaisesRegex(RuntimeError, "missing graph"):
+                await graph_example_strings_socket.play(graph_id="demo")
+        socket.send.assert_awaited_once()
+
+    async def test_example_runs_through_server_and_stops_graph(self):
+        machine = Machine(tools, graph)
+        with (
+            patch.object(app, "m", machine),
+            patch.object(app.log, "info") as info,
+        ):
+            server = asyncio.create_task(app.run(0))
+            try:
+                for _ in range(500):
+                    if info.called:
+                        break
+                    await asyncio.sleep(0.01)
+                self.assertTrue(info.called)
+                port = info.call_args.args[1]
+                project = os.path.dirname(os.path.dirname(__file__))
+                script = os.path.join(
+                    project, "play", "graph_example_strings_socket.py"
+                )
+                client = await asyncio.create_subprocess_exec(
+                    sys.executable, "-I", script,
+                    "--url", f"ws://127.0.0.1:{port}/socket",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                try:
+                    stdout, stderr = await asyncio.wait_for(
+                        client.communicate(), 10
+                    )
+                finally:
+                    if client.returncode is None:
+                        client.kill()
+                        await client.wait()
+                self.assertEqual(client.returncode, 0, stderr.decode())
+                output = stdout.decode()
+                self.assertIn('Leaf event from "F": A B C E F', output)
+                self.assertIn('Leaf event from "F": A B D E F', output)
+                graph_ids = await machine.graph_process.request("list")
+                self.assertEqual(len(graph_ids), 1)
+                result = await machine.graph_process.request(
+                    "get", graph_ids[0]
+                )
+                self.assertFalse(result.running)
+                self.assertCountEqual(result.nodes, "ABCDEF")
+                self.assertEqual(
+                    list(result.edges),
+                    ["A_B", "B_C", "C_E", "B_D", "D_E", "E_F"],
+                )
+            finally:
+                server.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await server
+
+
 class GraphJSONEncoderTests(unittest.TestCase):
     def test_graphs_use_to_dict_even_when_nested(self):
         class CustomGraph(graph.Graph):
@@ -307,15 +578,15 @@ class GraphCommandTests(unittest.IsolatedAsyncioTestCase):
         self.socket.send = AsyncMock()
         self.command = graph.GraphCommand(self.machine, self.socket, {})
 
-    async def test_execute_node_returns_argument_pack_as_json(self):
+    async def test_execute_node_returns_string_as_json(self):
         await self.command.run("init", "demo")
         await self.command.run("node", "add", "demo", "a")
         await self.command.run("node", "add", "demo", "b")
         await self.command.run("edge", "create", "demo", "a", "b")
-        await self.command.run("node", "execute", "demo", "a")
+        await self.command.run("node", "execute", "demo", "a", text="hello")
         self.assertEqual(
             json.loads(self.socket.send.await_args.args[0]),
-            {"args": [1, 2, 3], "kwargs": {"foo": "bar", "baz": True}},
+            "hello a",
         )
         await self.command.run("start", "demo")
         await self.command.run("stop", "demo")

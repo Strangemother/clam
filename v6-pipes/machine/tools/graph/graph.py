@@ -17,6 +17,7 @@ class Graph:
         self.uuid = uuid
 
         self.running = kwargs.pop('start', False)
+        self.emit_leaf_events = kwargs.pop("emit_leaf_events", False)
         # Keyed by node id:  { 'a': node 'b': node}
         self.nodes = {}
         # Keyed list of edges:  { 'a_b': edge ...}
@@ -95,7 +96,7 @@ class Graph:
         called out of order. 
         For example to seed the graph, you call a node:
 
-            graph.run_execute_node('a', foo=1)
+            graph.run_execute_node('a', 'hello')
 
         This executes the node function (wherever it is) and
         stashes the result into the step storage.
@@ -115,7 +116,11 @@ class Graph:
         pending, self.step_data = self.step_data, defaultdict(list)
         for nid, results in pending.items():
             for result in results:
-                for destination in self.edge_graph.get(nid, ()):
+                destinations = self.edge_graph.get(nid, ())
+                if not destinations:
+                    self.on_leaf_event(nid, result)
+                    continue
+                for destination in destinations:
                     if isinstance(result, ArgsKwargs):
                         self.run_execute_node(
                             destination, *result.args, **result.kwargs
@@ -172,6 +177,18 @@ class Graph:
         else:
             self.edge_graph[a].append(b)
         return True
+
+    def on_leaf_event(self, nid, result):
+        """An event reached the end of a path, and has no destination.
+        This _leaf_ node event has no next node and should be
+        handled by the user or dropped."""
+        # For now we can just print results.
+        print(f'Leaf event from "{nid}":', result)
+        if self.emit_leaf_events:
+            self.send({
+                "event": "leaf", "graph": self.uuid,
+                "node": nid, "result": result,
+            })
 
     # def run_add_edge(self, edge, **kwargs):
     #     kwargs = self.clean_data(edge, kwargs)
@@ -239,9 +256,12 @@ class Node:
     def execute(self, *a, **kw):
         """Run the node - whatever it does is 
         sent through the graph.
+
+        For now, append the node ID to the first argument or text keyword.
         """
         print("Executing node", self.uuid)
-        return ArgsKwargs(1,2,3, foo="bar", baz=True)
+        text = a[0] if a else kw.get("text", "")
+        return f"{text} {self.uuid}".strip()
     # @property
     # def uuid(self):
     #     return self.get('uuid')

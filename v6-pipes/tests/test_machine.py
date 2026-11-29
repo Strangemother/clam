@@ -10,6 +10,7 @@ import app
 from machine import Machine
 from machine.tools import Ping, Tool
 from machine.tools import graph
+from machine.tools.graph.graph import ArgsKwargs
 
 
 class ParsingTests(unittest.TestCase):
@@ -121,6 +122,22 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
                 [call.args[0] for call in socket.send.await_args_list],
                 ["some message", '{"ticks": 3000}'],
             )
+
+    async def test_graph_messages_serialize_node_results(self):
+        machine = Machine()
+        socket = Mock()
+        socket.send = AsyncMock()
+        machine.sockets.add(socket)
+        await machine.broadcast_graph_messages(
+            ({"event": "leaf", "result": ArgsKwargs(1, value="x")},)
+        )
+        self.assertEqual(
+            json.loads(socket.send.await_args.args[0]),
+            {
+                "event": "leaf",
+                "result": {"args": [1], "kwargs": {"value": "x"}},
+            },
+        )
 
     async def test_tool_errors_are_reported(self):
         class Failing(Tool):
