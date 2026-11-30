@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pipes | WebSocket console</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
+  <script defer src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script defer src="{{ url_for('static', filename='ui.js') }}"></script>
+</head>
+<body>
+  <p id="vue-error" class="error load-error" hidden>
+    Could not load Vue. Check your internet connection and reload.
+  </p>
+  <main id="app">
+       
+    <div class="workspace">
+      <div class="controls">
+        <section class="panel connection">
+          <div class="section-title">
+            <div>
+              <h2>Connect to the server</h2>
+            </div>
+            <div class="status" :class="status" role="status">
+              <span class="status-dot"></span> [[ statusLabel ]]
+            </div>
+          </div>
+          <form class="connection-form" @submit.prevent="connect">
+            <div class="field">
+              <label for="socket-url">WebSocket URL</label>
+              <input id="socket-url" v-model.trim="url" type="text"
+              spellcheck="false" :disabled="status !== 'disconnected'">
+            </div>
+            <button type="submit" :disabled="status !== 'disconnected'">
+              Connect
+            </button>
+            <button type="button" class="secondary" @click="disconnect"
+            :disabled="status === 'disconnected' || status === 'closing'">
+            Disconnect
+          </button>
+        </form>
+        <!-- <p class="hint">Websocket server</p> -->
+        <p v-if="error" class="error" role="alert">[[ error ]]</p>
+      </section>
+      
+      <section class="panel tools">
+        <h2>Graph tools</h2>
+        <form class="tool-form" @submit.prevent="sendCommand">
+          <label for="command">Command</label>
+          <input id="command" v-model="commandText" type="text"
+          placeholder="graph node add 33" spellcheck="false">
+          <p class="hint">Words become JSON command and arguments.
+            Quotes are not interpreted.</p>
+            <button type="submit"
+            :disabled="status !== 'connected' || !commandText.trim()">
+            Send command
+          </button>
+        </form>
+        <div class="tool-buttons list-graphs">
+          <button type="button" class="secondary" @click="listGraphs"
+          :disabled="status !== 'connected'">List graphs</button>
+          <button type="button" class="secondary" @click="graphHelp"
+          :disabled="status !== 'connected'">Graph help</button>
+        </div>
+        <form class="tool-form" @submit.prevent="createGraph">
+          <label for="graph-id">Graph ID <span>(optional)</span></label>
+          <input id="graph-id" v-model.trim="graphId" type="text"
+          placeholder="Generated if empty">
+          <div class="tool-buttons">
+            <button type="submit" :disabled="status !== 'connected'">
+              Create graph
+            </button>
+            <button type="button" class="secondary" @click="deleteGraph"
+            :disabled="status !== 'connected' || !graphId.trim()">
+            Delete graph
+          </button>
+        </div>
+        <div class="tool-buttons">
+          <button type="button" class="secondary" @click="graphAction('get')"
+          :disabled="status !== 'connected' || !graphId.trim()">
+          Get graph
+        </button>
+        <button type="button" class="secondary" @click="graphAction('start')"
+        :disabled="status !== 'connected' || !graphId.trim()">
+        Start graph
+      </button>
+      <button type="button" class="secondary" @click="graphAction('stop')"
+      :disabled="status !== 'connected' || !graphId.trim()">
+      Stop graph
+    </button>
+  </div>
+</form>
+<form class="tool-form" @submit.prevent="createNode">
+  <label for="node-graph-id">Graph ID</label>
+  <input id="node-graph-id" v-model.trim="nodeGraphId" type="text"
+  placeholder="Graph to add the node to" required>
+  <label for="node-id">Node ID <span>(optional)</span></label>
+  <input id="node-id" v-model.trim="nodeId" type="text"
+  placeholder="Generated if empty">
+  <div class="tool-buttons">
+    <button type="submit"
+    :disabled="status !== 'connected' || !nodeGraphId.trim()">
+    Create node
+  </button>
+  <button type="button" class="secondary" @click="deleteNode"
+  :disabled="status !== 'connected' || !nodeGraphId.trim()
+  || !nodeId.trim()">
+  Delete node
+</button>
+</div>
+</form>
+<form class="tool-form" @submit.prevent="createEdge">
+  <label for="edge-graph-id">Graph ID</label>
+  <input id="edge-graph-id" v-model.trim="edgeGraphId" type="text"
+  placeholder="Graph containing the edge" required>
+  <label for="edge-source">Source node ID</label>
+  <input id="edge-source" v-model.trim="edgeSource" type="text" required>
+  <label for="edge-destination">Destination node ID</label>
+  <input id="edge-destination" v-model.trim="edgeDestination"
+  type="text" required>
+  <button type="submit"
+  :disabled="status !== 'connected' || !edgeGraphId.trim()
+  || !edgeSource.trim() || !edgeDestination.trim()">
+  Create edge
+</button>
+</form>
+<form class="tool-form" @submit.prevent="deleteEdge">
+  <label for="edge-id">Edge ID</label>
+  <input id="edge-id" v-model.trim="edgeId" type="text"
+  placeholder="For example: A_B" required>
+  <p class="hint">Uses the graph ID above; edge IDs are
+    source_destination.</p>
+    <button type="submit" class="secondary"
+    :disabled="status !== 'connected' || !edgeGraphId.trim()
+    || !edgeId.trim()">
+    Delete edge
+  </button>
+</form>
+</section>
+
+<section class="panel composer">
+  <form @submit.prevent="send">
+    <label for="message">Message</label>
+    <textarea id="message" v-model="message" rows="3" spellcheck="false"
+    placeholder='{"command":"graph","args":["list"]}'
+    @keydown.ctrl.enter.prevent="send"></textarea>
+    <div class="composer-footer">
+      <span>JSON or text &middot; Ctrl + Enter to send</span>
+      <button type="submit"
+      :disabled="status !== 'connected' || !message.trim()">
+      Send message <span aria-hidden="true">&rarr;</span>
+    </button>
+  </div>
+</form>
+<p class="footnote">For slash commands, send <code>/alt-mode</code> first.</p>
+</section>
+</div>
+
+<section class="panel console">
+   <!-- <header class="page-header">
+      <div>
+        <h1>WebSocket console</h1>
+        <p class="subtitle">Send commands and watch graph events in real time.</p>
+      </div>
+    </header> -->
+  <div class="console-header">
+    <div>
+      <h2>Event stream</h2>
+    </div>
+    <button type="button" class="secondary small" @click="events = []"
+    :disabled="!events.length">Clear</button>
+  </div>
+  <div class="event-stream" aria-live="polite">
+    <div v-if="!events.length" class="empty">
+      <span class="empty-icon">&gt;_</span>
+      <p>No events yet</p>
+      <span>Messages and responses will appear here.</span>
+    </div>
+    <div v-for="event in events" :key="event.id" class="event">
+      <span class="event-time">[[ event.time ]]</span>
+      <span class="event-kind" :class="event.kind">[[ event.kind ]]</span>
+      <pre>[[ event.text ]]</pre>
+    </div>
+  </div>
+</section>
+</div>
+<noscript>JavaScript is required to use this console.</noscript>
+</main>
+</body>
+</html>
