@@ -2,23 +2,13 @@
 
 ## Run
 
-On Windows, create the shared environment once, then start the socket server
-and UI in separate terminals:
+On Windows, start the socket server and UI in separate terminals:
 
 ```bat
 cd v6-pipes
-python quick_install.py
 run_socket_server.bat
 run_ui.bat
 ```
-
-The UI is at http://localhost:9090 and connects to the socket server on port
-9091. Pass options such as `--port 9092` to `run_socket_server.bat`.
-The installer leaves an existing `env/` unchanged. If installation fails, it
-prints the command to retry installing dependencies into that environment.
-
-On other platforms, run `python quick_install.py`, then start the servers
-with `env/bin/python app.py` and `env/bin/python ui/app.py`.
 
 ---
 

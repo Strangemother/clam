@@ -3,10 +3,16 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import venv
 
 
 ROOT = Path(__file__).resolve().parent
+
+
+def environment_python():
+    name = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    return ROOT / "env" / name
 
 
 def main():
@@ -16,8 +22,7 @@ def main():
         return
 
     venv.create(env, with_pip=True)
-    python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    command = [str(python), "-m", "pip", "install", "-r",
+    command = [str(environment_python()), "-m", "pip", "install", "-r",
                str(ROOT / "ui" / "requirements.txt")]
     try:
         subprocess.run(command, check=True)
@@ -27,5 +32,14 @@ def main():
         raise
 
 
+def run(script, *args):
+    main()
+    return subprocess.run(
+        [str(environment_python()), str(ROOT / script), *args]
+    ).returncode
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        raise SystemExit(run(*sys.argv[1:]))
     main()
