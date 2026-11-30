@@ -21,23 +21,19 @@
             <div>
               <h2>Connect to the server</h2>
             </div>
-            <div class="status" :class="status" role="status">
-              <span class="status-dot"></span> [[ statusLabel ]]
-            </div>
           </div>
-          <form class="connection-form" @submit.prevent="connect">
+          <form class="connection-form" @submit.prevent="toggleConnection">
             <div class="field">
               <label for="socket-url">WebSocket URL</label>
               <input id="socket-url" v-model.trim="url" type="text"
               spellcheck="false" :disabled="status !== 'disconnected'">
             </div>
-            <button type="submit" :disabled="status !== 'disconnected'">
-              Connect
+            <button type="submit" class="connection-button secondary"
+              :class="status"
+              :disabled="status === 'connecting' || status === 'closing'">
+              <span class="status-dot" aria-hidden="true"></span>
+              [[ connectionLabel ]]
             </button>
-            <button type="button" class="secondary" @click="disconnect"
-            :disabled="status === 'disconnected' || status === 'closing'">
-            Disconnect
-          </button>
         </form>
         <!-- <p class="hint">Websocket server</p> -->
         <p v-if="error" class="error" role="alert">[[ error ]]</p>
@@ -93,17 +89,18 @@
 <form class="tool-form" @submit.prevent="createNode">
   <label for="node-graph-id">Graph ID</label>
   <input id="node-graph-id" v-model.trim="nodeGraphId" type="text"
-  placeholder="Graph to add the node to" required>
+  :placeholder="graphId.trim() || 'Graph to add the node to'">
+  <p class="hint">Leave blank to use the graph ID above.</p>
   <label for="node-id">Node ID <span>(optional)</span></label>
   <input id="node-id" v-model.trim="nodeId" type="text"
   placeholder="Generated if empty">
   <div class="tool-buttons">
     <button type="submit"
-    :disabled="status !== 'connected' || !nodeGraphId.trim()">
+    :disabled="status !== 'connected' || !effectiveNodeGraphId">
     Create node
   </button>
   <button type="button" class="secondary" @click="deleteNode"
-  :disabled="status !== 'connected' || !nodeGraphId.trim()
+  :disabled="status !== 'connected' || !effectiveNodeGraphId
   || !nodeId.trim()">
   Delete node
 </button>
@@ -112,29 +109,25 @@
 <form class="tool-form" @submit.prevent="createEdge">
   <label for="edge-graph-id">Graph ID</label>
   <input id="edge-graph-id" v-model.trim="edgeGraphId" type="text"
-  placeholder="Graph containing the edge" required>
+  :placeholder="graphId.trim() || 'Graph containing the edge'">
+  <p class="hint">Leave blank to use the graph ID above.</p>
   <label for="edge-source">Source node ID</label>
   <input id="edge-source" v-model.trim="edgeSource" type="text" required>
   <label for="edge-destination">Destination node ID</label>
   <input id="edge-destination" v-model.trim="edgeDestination"
   type="text" required>
-  <button type="submit"
-  :disabled="status !== 'connected' || !edgeGraphId.trim()
+  <div class="tool-buttons">
+    <button type="submit"
+    :disabled="status !== 'connected' || !effectiveEdgeGraphId
+    || !edgeSource.trim() || !edgeDestination.trim()">
+    Add edge
+  </button>
+  <button type="button" class="secondary" @click="deleteEdge"
+  :disabled="status !== 'connected' || !effectiveEdgeGraphId
   || !edgeSource.trim() || !edgeDestination.trim()">
-  Create edge
-</button>
-</form>
-<form class="tool-form" @submit.prevent="deleteEdge">
-  <label for="edge-id">Edge ID</label>
-  <input id="edge-id" v-model.trim="edgeId" type="text"
-  placeholder="For example: A_B" required>
-  <p class="hint">Uses the graph ID above; edge IDs are
-    source_destination.</p>
-    <button type="submit" class="secondary"
-    :disabled="status !== 'connected' || !edgeGraphId.trim()
-    || !edgeId.trim()">
     Delete edge
   </button>
+  </div>
 </form>
 </section>
 
@@ -176,7 +169,7 @@
       <p>No events yet</p>
       <span>Messages and responses will appear here.</span>
     </div>
-    <div v-for="event in events" :key="event.id" class="event">
+    <div v-for="event in newestEvents" :key="event.id" class="event">
       <span class="event-time">[[ event.time ]]</span>
       <span class="event-kind" :class="event.kind">[[ event.kind ]]</span>
       <pre>[[ event.text ]]</pre>

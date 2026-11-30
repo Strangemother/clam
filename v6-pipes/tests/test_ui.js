@@ -31,6 +31,9 @@ function createConsole(
         for (const [name, method] of Object.entries(options.methods)) {
           app[name] = method.bind(app);
         }
+        for (const [name, getter] of Object.entries(options.computed)) {
+          Object.defineProperty(app, name, { get: getter.bind(app) });
+        }
         return { mount() {} };
       },
     },
@@ -72,13 +75,15 @@ async function waitFor(condition) {
 
 test("connects, sends, receives and disconnects", () => {
   const { app, sockets, FakeWebSocket } = createConsole();
-  app.connect();
+  assert.equal(app.connectionLabel, "Connect");
+  app.toggleConnection();
   assert.equal(sockets[0].url, "ws://localhost:9091/socket");
   assert.equal(app.status, "connecting");
   app.connect();
   assert.equal(sockets.length, 1);
   sockets[0].readyState = FakeWebSocket.OPEN;
   sockets[0].onopen();
+  assert.equal(app.connectionLabel, "Disconnect");
   app.message = '{"command":"graph","args":["list"]}';
   app.send();
   assert.equal(sockets[0].sent, '{"command":"graph","args":["list"]}');
@@ -86,11 +91,31 @@ test("connects, sends, receives and disconnects", () => {
   sockets[0].onmessage({ data: "demo" });
   assert.equal(app.events.at(-1).text, "demo");
   assert.equal(app.events.at(-1).kind, "received");
-  app.disconnect();
+  app.toggleConnection();
   assert.equal(app.status, "closing");
   assert.equal(sockets[0].closed, true);
   sockets[0].onclose();
   assert.equal(app.status, "disconnected");
+});
+
+test("displays newest events first without changing event history", () => {
+  const { app, sockets, FakeWebSocket } = createConsole();
+  app.connect();
+  sockets[0].readyState = FakeWebSocket.OPEN;
+  sockets[0].onopen();
+  app.message = "hello";
+  app.send();
+  sockets[0].onmessage({ data: "reply" });
+  assert.deepEqual(
+    Array.from(app.newestEvents, (event) => event.text),
+    ["reply", "hello", "Connected"]
+  );
+  assert.deepEqual(
+    Array.from(app.events, (event) => event.text),
+    ["Connected", "hello", "reply"]
+  );
+  app.events = [];
+  assert.equal(app.newestEvents.length, 0);
 });
 
 test("reports invalid URLs and failed sends without losing input", () => {
@@ -167,8 +192,41 @@ test("canned actions send JSON with optional IDs", () => {
   });
   assert.equal(app.message, "unfinished draft");
   app.nodeGraphId = " ";
+  app.graphId = "";
   app.createNode();
   assert.match(app.error, /graph ID/);
+});
+
+test("node and edge forms default to graph ID and allow overrides", () => {
+  const { app, sockets, FakeWebSocket } = createConsole();
+  app.toggleConnection();
+  sockets[0].readyState = FakeWebSocket.OPEN;
+  sockets[0].onopen();
+  app.graphId = " first ";
+  app.nodeId = "n";
+  app.edgeSource = "a";
+  app.edgeDestination = "b";
+  for (const [method, args] of [
+    ["createNode", ["node", "add", "first", "n"]],
+    ["deleteNode", ["node", "del", "first", "n"]],
+    ["createEdge", ["edge", "create", "first", "a", "b"]],
+    ["deleteEdge", ["edge", "del", "first", "a_b"]],
+  ]) {
+    app[method]();
+    assert.deepEqual(JSON.parse(sockets[0].sent).args, args);
+  }
+  app.nodeGraphId = "override";
+  app.graphId = "second";
+  app.createNode();
+  assert.equal(JSON.parse(sockets[0].sent).args[2], "override");
+  app.createEdge();
+  assert.equal(JSON.parse(sockets[0].sent).args[2], "second");
+  app.nodeGraphId = "";
+  app.edgeGraphId = "other";
+  app.deleteNode();
+  assert.equal(JSON.parse(sockets[0].sent).args[2], "second");
+  app.deleteEdge();
+  assert.equal(JSON.parse(sockets[0].sent).args[2], "other");
 });
 
 test("list and delete actions send JSON with required IDs", () => {
@@ -221,16 +279,17 @@ test("remaining graph and edge actions send JSON", () => {
   }
   app.createEdge();
   assert.match(app.error, /both node IDs/);
+  app.deleteEdge();
+  assert.match(app.error, /both node IDs/);
   app.edgeGraphId = " demo ";
   app.edgeSource = " A ";
+  app.deleteEdge();
+  assert.match(app.error, /both node IDs/);
   app.edgeDestination = " B ";
   app.createEdge();
   assert.deepEqual(JSON.parse(sockets[0].sent), {
     command: "graph", args: ["edge", "create", "demo", "A", "B"],
   });
-  app.deleteEdge();
-  assert.match(app.error, /edge ID/);
-  app.edgeId = " A_B ";
   app.deleteEdge();
   assert.deepEqual(JSON.parse(sockets[0].sent), {
     command: "graph", args: ["edge", "del", "demo", "A_B"],
@@ -257,7 +316,7 @@ test("sends a command to the real server", {
     const graph = JSON.parse(app.events.find(
       (event) => event.kind === "received" && event.text.includes('"uuid"')
     ).text);
-    app.nodeGraphId = graph.uuid;
+    app.graphId = graph.uuid;
     app.createNode();
     await waitFor(() => app.events.some(
       (event) => event.kind === "received" && event.text === "true"
@@ -285,7 +344,6 @@ test("sends a command to the real server", {
     app.graphId = graph.uuid;
     const help = await request(() => app.graphHelp());
     assert.match(help, /edge/);
-    app.edgeGraphId = graph.uuid;
     app.edgeSource = snapshot.nodes[0];
     app.edgeDestination = snapshot.nodes[0];
     assert.equal(await request(() => app.createEdge()), "true");
@@ -293,7 +351,6 @@ test("sends a command to the real server", {
     assert.deepEqual(withEdge.edges, [
       `${snapshot.nodes[0]}_${snapshot.nodes[0]}`,
     ]);
-    app.edgeId = withEdge.edges[0];
     assert.equal(await request(() => app.deleteEdge()), "true");
     const withoutEdge = JSON.parse(await request(() => app.graphAction("get")));
     assert.deepEqual(withoutEdge.edges, []);

@@ -30,18 +30,26 @@ Vue.createApp({
       edgeGraphId: "",
       edgeSource: "",
       edgeDestination: "",
-      edgeId: "",
       events: [],
     };
   },
   computed: {
-    statusLabel() {
+    newestEvents() {
+      return [...this.events].reverse();
+    },
+    connectionLabel() {
       return {
-        disconnected: "Disconnected",
+        disconnected: "Connect",
         connecting: "Connecting",
-        connected: "Connected",
+        connected: "Disconnect",
         closing: "Disconnecting",
       }[this.status];
+    },
+    effectiveNodeGraphId() {
+      return this.nodeGraphId.trim() || this.graphId.trim();
+    },
+    effectiveEdgeGraphId() {
+      return this.edgeGraphId.trim() || this.graphId.trim();
     },
   },
   methods: {
@@ -52,6 +60,10 @@ Vue.createApp({
         kind,
         text,
       });
+    },
+    toggleConnection() {
+      if (this.status === "disconnected") this.connect();
+      else if (this.status === "connected") this.disconnect();
     },
     connect() {
       if (this.status !== "disconnected") return;
@@ -130,7 +142,7 @@ Vue.createApp({
       }));
     },
     createNode() {
-      const graphId = this.nodeGraphId.trim();
+      const graphId = this.effectiveNodeGraphId;
       if (!graphId) {
         this.error = "Enter a graph ID before creating a node.";
         return;
@@ -140,7 +152,7 @@ Vue.createApp({
       this.sendMessage(JSON.stringify({ command: "graph", args }));
     },
     deleteNode() {
-      const graphId = this.nodeGraphId.trim();
+      const graphId = this.effectiveNodeGraphId;
       const nodeId = this.nodeId.trim();
       if (!graphId || !nodeId) {
         this.error = "Enter a graph ID and node ID before deleting a node.";
@@ -151,7 +163,7 @@ Vue.createApp({
       }));
     },
     createEdge() {
-      const graphId = this.edgeGraphId.trim();
+      const graphId = this.effectiveEdgeGraphId;
       const source = this.edgeSource.trim();
       const destination = this.edgeDestination.trim();
       if (!graphId || !source || !destination) {
@@ -164,14 +176,16 @@ Vue.createApp({
       }));
     },
     deleteEdge() {
-      const graphId = this.edgeGraphId.trim();
-      const edgeId = this.edgeId.trim();
-      if (!graphId || !edgeId) {
-        this.error = "Enter a graph ID and edge ID to delete an edge.";
+      const graphId = this.effectiveEdgeGraphId;
+      const source = this.edgeSource.trim();
+      const destination = this.edgeDestination.trim();
+      if (!graphId || !source || !destination) {
+        this.error = "Enter a graph ID and both node IDs to delete an edge.";
         return;
       }
       this.sendMessage(JSON.stringify({
-        command: "graph", args: ["edge", "del", graphId, edgeId],
+        command: "graph", args: ["edge", "del", graphId,
+          `${source}_${destination}`],
       }));
     },
     sendMessage(message) {

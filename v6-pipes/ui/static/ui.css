@@ -134,18 +134,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .secondary:hover:not(:disabled) { background: #2b3a4f; }
 .small { min-height: 34px; padding: 0 12px; font-size: 0.8rem; }
 
-.status {
+.connection-button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid #354258;
-  border-radius: 999px;
-  color: #b7c3d3;
-  font-size: 0.8rem;
-  white-space: nowrap;
 }
-.status-dot { width: 7px; height: 7px; border-radius: 50%; background: #8995a8; }
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8995a8;
+}
 .connected .status-dot { background: #62dba6; box-shadow: 0 0 10px #62dba680; }
 .connecting .status-dot, .closing .status-dot { background: #f3c875; }
 .error { margin-top: 12px; color: #ff9a9a; font-size: 0.85rem; }

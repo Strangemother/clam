@@ -26,15 +26,33 @@ class UITests(unittest.TestCase):
         self.assertIn(b"Delete graph", response.data)
         self.assertIn(b"Delete node", response.data)
         self.assertIn(b"Send command", response.data)
+        self.assertIn(b'v-for="event in newestEvents"', response.data)
         for label in (
             b"Graph help", b"Get graph", b"Start graph", b"Stop graph",
-            b"Create edge", b"Delete edge",
+            b"Add edge", b"Delete edge",
         ):
             self.assertIn(label, response.data)
         for asset in ("ui.css", "ui.js"):
             response = client.get(f"/static/{asset}")
             self.assertEqual(response.status_code, 200)
             response.close()
+
+    def test_edge_actions_share_node_fields(self):
+        response = ui_app.test_client().get("/")
+        page = response.get_data(as_text=True)
+        edge_form = page.split('@submit.prevent="createEdge"', 1)[1]
+        edge_form = edge_form.split("</form>", 1)[0]
+        self.assertIn('id="edge-source"', edge_form)
+        self.assertIn('id="edge-destination"', edge_form)
+        self.assertNotIn('id="edge-id"', edge_form)
+        self.assertIn('type="button" class="secondary" @click="deleteEdge"',
+                      edge_form)
+        delete_button = edge_form.split('@click="deleteEdge"', 1)[1]
+        delete_button = delete_button.split(">", 1)[0]
+        self.assertIn("!edgeSource.trim()", delete_button)
+        self.assertIn("!edgeDestination.trim()", delete_button)
+        self.assertIn("Add edge", edge_form)
+        self.assertIn("Delete edge", edge_form)
 
 
 @unittest.skipUnless(shutil.which("node"), "Node.js is required")
