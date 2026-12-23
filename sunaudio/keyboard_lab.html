@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Keyboard lab</title><script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script><style>
+body{background:#17191d;color:#eee;font:16px system-ui;margin:0}main{max-width:760px;margin:40px auto;padding:24px}h1{font-size:26px}label{display:grid;grid-template-columns:1fr 90px;gap:8px;margin:20px 0}input{grid-column:1/-1;width:100%;accent-color:#83b6df}small{color:#aaa}button{width:100%;padding:24px;background:#83b6df;color:#101820;border:0;border-radius:12px;font-size:20px;touch-action:none;user-select:none}output{text-align:right;font-variant-numeric:tabular-nums}
+</style></head><body><main id="app"><h1>Keyboard lab</h1><p>Procedural sound exploration · browser audio prototype</p><label v-for="s in sliders" :key="s.key">{{s.label}}<output>{{v[s.key]}} {{s.unit}}</output><input type="range" v-model.number="v[s.key]" :min="s.min" :max="s.max" :step="s.step"><small>{{s.ends}}</small></label><button @pointerdown.prevent="start" @pointerup="stop" @pointercancel="stop" @lostpointercapture="stop" @keydown.space.prevent="keyStart" @keyup.space.prevent="stop" @blur="stop" @click="accessibleClick">Click or hold to type</button></main><script>
+const {createApp}=Vue;
+let ctx, noise, timer, held=false;
+createApp({data(){return {v:{sharp:3800,body:1100,attack:0.2,decay:8,tail:18,gap:15,impact:28,rebound:20,resonance:2,variation:12,rate:8},sliders:[
+{key:'sharp',label:'Sharpness',min:500,max:10000,step:50,unit:'Hz',ends:'Soft → brittle'},
+{key:'body',label:'Body resonance',min:100,max:4000,step:25,unit:'Hz',ends:'Deep → thin'},
+{key:'attack',label:'Attack',min:.1,max:8,step:.1,unit:'ms',ends:'Instant → soft'},
+{key:'decay',label:'Click decay',min:1,max:60,step:1,unit:'ms',ends:'Dry → lingering'},
+{key:'tail',label:'Clack decay',min:1,max:100,step:1,unit:'ms',ends:'Tight → hollow'},
+{key:'gap',label:'Rebound spacing',min:0,max:70,step:1,unit:'ms',ends:'Single impact → double strike'},
+{key:'impact',label:'Click strength',min:0,max:60,step:1,unit:'%',ends:'Silent → strong'},
+{key:'rebound',label:'Clack strength',min:0,max:60,step:1,unit:'%',ends:'Silent → strong'},
+{key:'resonance',label:'Resonance',min:.2,max:12,step:.1,unit:'Q',ends:'Broad → ringing'},
+{key:'variation',label:'Variation',min:0,max:40,step:1,unit:'%',ends:'Uniform → irregular'},
+{key:'rate',label:'Typing rate',min:1,max:15,step:1,unit:'keys/s',ends:'Slow → fast'}]}},methods:{
+async ready(){if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();noise=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);let a=noise.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;}if(ctx.state!=='running')await ctx.resume();},
+sound(){const v=this.v,t=ctx.currentTime+.005;const jitter=()=>1+(Math.random()*2-1)*v.variation/100;const burst=(when,type,hz,ms,amp,q)=>{if(!amp)return;let src=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();src.buffer=noise;f.type=type;f.frequency.value=Math.min(ctx.sampleRate*.45,hz*jitter());f.Q.value=q;let a=v.attack/1000,d=ms/1000;g.gain.setValueAtTime(0,when);g.gain.linearRampToValueAtTime(amp*jitter()/100,when+a);g.gain.exponentialRampToValueAtTime(.0001,when+a+d);src.connect(f).connect(g).connect(ctx.destination);src.start(when,Math.random()*.7);src.stop(when+a+d+.005);};burst(t,'highpass',v.sharp,v.decay,v.impact,.707);burst(t+v.gap/1000,'bandpass',v.body,v.tail,v.rebound,v.resonance);},
+async begin(){if(held)return;held=true;try{await this.ready();this.sound();if(!held)return;const tick=()=>{if(!held)return;this.sound();timer=setTimeout(tick,1000/this.v.rate);};timer=setTimeout(tick,Math.max(250,1000/this.v.rate));}catch(e){held=false;alert(e.message);}},
+start(e){e.currentTarget.setPointerCapture(e.pointerId);this.begin();},keyStart(e){if(!e.repeat)this.begin();},stop(){held=false;clearTimeout(timer);},async accessibleClick(e){if(e.detail===0&&!held){await this.ready();this.sound();}}
+},mounted(){window.addEventListener('blur',this.stop);document.addEventListener('visibilitychange',()=>{if(document.hidden)this.stop();});}}).mount('#app');
+</script></body></html>
