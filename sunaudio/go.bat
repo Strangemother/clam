@@ -6,7 +6,7 @@ if not exist ".venv\Scripts\python.exe" (
     if errorlevel 1 goto fail
 )
 set "PY=.venv\Scripts\python.exe"
-set "DLL=sunvox_lib-2.0e\sunvox_lib\windows\lib_x86_64\sunvox.dll"
+set "DLL=C:\dev\clam\sunaudio\sunvox_lib-2.1.4d\sunvox_lib\sunvox_lib\windows\lib_x86_64\sunvox.dll"
 if not exist "%DLL%" (
     echo Downloading SunVox library...
     powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $zip=Join-Path $env:TEMP 'clam-sunvox-2.0e.zip'; Invoke-WebRequest 'https://warmplace.ru/soft/sunvox/sunvox_lib-2.0e.zip' -OutFile $zip; Expand-Archive -LiteralPath $zip -DestinationPath (Get-Location) -Force; Remove-Item $zip"

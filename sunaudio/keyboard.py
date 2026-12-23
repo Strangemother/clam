@@ -51,7 +51,7 @@ def build(p):
     return layers
 
 def main():
-    dll = ROOT / "sunvox_lib-2.0e/sunvox_lib/windows/lib_x86_64/sunvox.dll"
+    dll = "C:/dev/clam/sunaudio/sunvox_lib-2.1.4d/sunvox_lib/sunvox_lib/windows/lib_x86_64/sunvox.dll"
     p = Player(dll, slotnr=0)
     if not p._open:
         raise RuntimeError("SunVox slot failed to open")
