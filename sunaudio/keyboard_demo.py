@@ -50,24 +50,30 @@ def main():
             try:
                 click=check(new(0,b"Generator",b"Click",320,320,0),"Click")
                 body=check(new(0,b"Generator",b"Body",700,320,0),"Body")
-                for m,wave,vol,release in [(click,5,.20,.015),(body,0,.10,.035)]:
+                for m,wave,vol,release in [(click,3,.28,.008),(body,3,.20,.018)]:
                     ctl(m,"Waveform",wave)
                     ctl(m,"Volume",vol,True)
                     ctl(m,"Attack",0,True)
                     ctl(m,"Release",release,True)
                     ctl(m,"Sustain",0,optional=True)
-                    check(connect(0,m,0),"connect")
+                    f=check(new(0,b"Filter",b"Click HP" if m==click else b"Clack BP",320 if m==click else 700,480,0),"filter")
+                    ctl(f,"Type",1 if m==click else 2)
+                    ctl(f,"Freq",3800 if m==click else 1100)
+                    ctl(f,"Resonance",.08 if m==click else .25,True)
+                    check(connect(0,m,f),"connect generator")
+                    check(connect(0,f,0),"connect filter")
             finally:
                 check(unlock(0),"unlock")
             target=Path(__file__).resolve().with_name("keyboard.sunvox")
             check(save(0,str(target).encode()),"save")
             print("Saved",target,flush=True)
             for k in range(24):
-                for t,m,n in [(0,click,61),(1,body,42)]:
-                    check(send(0,t,n+random.randint(-2,2),random.randint(85,115),m+1,0,0),"note on")
-                time.sleep(.009)
-                for t,m in [(0,click),(1,body)]:
+                for t,m,velocity in [(0,click,110),(1,body,85)]:
+                    check(send(0,t,61,velocity+random.randint(-12,12),m+1,0,0),"note on")
+                    time.sleep(.004)
                     check(send(0,t,128,0,m+1,0,0),"note off")
+                    if t==0:
+                        time.sleep(.011)
                 time.sleep(random.uniform(.08,.19))
             time.sleep(.5)
         finally:
