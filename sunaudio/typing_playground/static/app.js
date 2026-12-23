@@ -4,12 +4,13 @@ const typing = document.querySelector("#typing");
 const instrument = document.querySelector("#instrument");
 
 // Send a musical event to the SunVox backend.
+// Pass an event object; the backend interprets its properties.
 // Notes use SunVox numbering; duration is in seconds.
-async function playInstrument(module, note = 49, velocity = 100, duration = 0.15) {
+async function playInstrument(params) {
     const response = await fetch("/play", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ module, note, velocity, duration })
+        body: JSON.stringify(params)
     });
 
     if (!response.ok) {
