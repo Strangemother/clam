@@ -18,7 +18,7 @@ if not exist "%DLL%" (
 )
 "%PY%" -c "import tkinter, ctypes; import struct; assert struct.calcsize('P') == 8"
 if errorlevel 1 goto fail
-"%PY%" keyboard.py
+"%PY%" keyboard_demo.py
 if errorlevel 1 goto fail
 exit /b 0
 :fail
