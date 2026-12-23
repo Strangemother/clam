@@ -36,7 +36,7 @@ def project():
     data=request.files["project"].read()
     with lock:
         generation+=1
-        for track,module in voices.items(): send(0,track,128,0,module+1,0,0)
+        for track,(module,token) in voices.items(): send(0,track,128,0,module+1,0,0)
         voices.clear()
         buf=C.create_string_buffer(data)
         check(load(0,buf,len(data)))
@@ -47,23 +47,32 @@ def play():
     global serial
     d=request.get_json()
     with lock:
+        if d.get("action") == "release":
+            for track,(module,token) in list(voices.items()):
+                if token == d.get("token"):
+                    check(send(0,track,128,0,module+1,0,0))
+                    voices.pop(track,None)
+                    break
+            return jsonify(ok=True)
         m=d["module"]
         if isinstance(m,str): m=next((i for i,n in modules.items() if n==m),-1)
         if m not in modules or m==0:return jsonify(error="Unknown instrument"),400
         note=max(1,min(127,int(d.get("note",49))))
         velocity=max(1,min(129,int(d.get("velocity",100))))
-        duration=max(.005,min(30,float(d.get("duration",.15))))
+        duration=d.get("duration",.15)
+        if duration is not None: duration=max(.005,min(30,float(duration)))
         serial+=1
         token=serial
         track=next((i for i in range(32) if i not in voices),None)
         if track is None:return jsonify(error="All voices busy"),429
         check(send(0,track,note,velocity,m+1,0,0))
-        voices[track]=m
+        voices[track]=(m,token)
         epoch=generation
         def release():
             with lock:
-                if generation==epoch and track in voices:
+                if generation==epoch and voices.get(track)==(m,token):
                     send(0,track,128,0,m+1,0,0);voices.pop(track,None)
-        timer=threading.Timer(duration,release);timer.daemon=True;timer.start()
-    return jsonify(ok=True)
+        if duration is not None:
+            timer=threading.Timer(duration,release);timer.daemon=True;timer.start()
+    return jsonify(ok=True,token=token)
 if __name__=="__main__":app.run(host="127.0.0.1",port=8766,debug=False)

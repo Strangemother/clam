@@ -16,6 +16,8 @@ async function playInstrument(params) {
     if (!response.ok) {
         throw Error(await response.text());
     }
+
+    return response.json();
 }
 
 // Load a project and expose its modules in the interface.
@@ -73,12 +75,33 @@ drop.addEventListener("drop", e => {
 });
 
 // Forward raw keyboard events to the editable mapping.js.
-typing.addEventListener("keydown", e => {
-    try {
-        Promise.resolve(onKey(e)).catch(err => {
-            statusEl.textContent = err.message;
-        });
-    } catch (err) {
+function dispatchKey(handler, event) {
+    Promise.resolve().then(() => handler(event)).catch(err => {
         statusEl.textContent = err.message;
-    }
+    });
+}
+
+const heldKeys = new Map();
+
+typing.addEventListener("keydown", event => {
+    if (event.repeat || heldKeys.has(event.code)) return;
+    heldKeys.set(event.code, event);
+    dispatchKey(onKeyDown, event);
 });
+
+window.addEventListener("keyup", event => {
+    if (!heldKeys.delete(event.code)) return;
+    dispatchKey(onKeyUp, event);
+});
+
+// Release held notes if focus leaves the typing area.
+typing.addEventListener("blur", () => {
+    for (const event of heldKeys.values()) {
+        dispatchKey(onKeyUp, new KeyboardEvent("keyup", {
+            key: event.key,
+            code: event.code
+        }));
+    }
+    heldKeys.clear();
+});
+window.addEventListener("blur", () => typing.blur());
