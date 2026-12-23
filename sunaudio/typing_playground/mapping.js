@@ -4,5 +4,5 @@ function onKey(event) {
     if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key.length !== 1 && event.key !== "Enter") return;
     const module = Number(document.querySelector("#instrument").value);
-    return playInstrument(module, 49, 100, 0.15);
+    return playInstrument({ module, note: 49, velocity: 100, duration: 0.15 });
 }
