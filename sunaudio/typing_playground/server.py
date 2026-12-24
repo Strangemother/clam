@@ -35,6 +35,8 @@ def bind(name, args, result=I):
 # Native API bindings.
 init = bind("init", [C.c_char_p, I, I, I])
 open_slot = bind("open_slot", [I])
+set_event_t = bind("set_event_t", [I, I, I])
+get_sample_rate = bind("get_sample_rate", [])
 load = bind("load_from_memory", [I, C.c_void_p, C.c_uint32])
 send = bind("send_event", [I, I, I, I, I, I, I])
 count = bind("get_number_of_modules", [I])
@@ -52,6 +54,9 @@ def check(n):
 # The same slot is reused when loading projects or playing notes.
 check(init(b"buffer=256|audiodriver=dsound", 44100, 2, 0))
 check(open_slot(0))
+# Use immediate event timestamps and report the actual engine sample rate.
+set_event_t(0, 1, 0)
+print(f"SunVox actual sample rate: {get_sample_rate()} Hz", flush=True)
 
 generation = 0
 serial = 0
