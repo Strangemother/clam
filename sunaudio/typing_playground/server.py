@@ -4,6 +4,7 @@ import ctypes as C
 import os
 import re
 import threading
+import time
 from pathlib import Path
 
 from flask import Flask, request, jsonify, send_from_directory
@@ -104,6 +105,12 @@ def project():
 def play():
     global serial
 
+    started = time.perf_counter()
+
+    def response(**payload):
+        payload["elapsed_ms"] = (time.perf_counter() - started) * 1000
+        return jsonify(**payload)
+
     d = request.get_json()
 
     with lock:
@@ -114,7 +121,7 @@ def play():
                     check(send(0, track, 128, 0, module + 1, 0, 0))
                     voices.pop(track, None)
                     break
-            return jsonify(ok=True)
+            return response(ok=True)
 
         # Resolve the requested instrument by number or name.
         m = d["module"]
@@ -122,7 +129,7 @@ def play():
             m = next((i for i, n in modules.items() if n == m), -1)
 
         if m not in modules or m == 0:
-            return jsonify(error="Unknown instrument"), 400
+            return response(error="Unknown instrument"), 400
 
         note = max(1, min(127, int(d.get("note", 49))))
         velocity = max(1, min(129, int(d.get("velocity", 100))))
@@ -138,7 +145,7 @@ def play():
         track = next((i for i in range(32) if i not in voices), None)
 
         if track is None:
-            return jsonify(error="All voices busy"), 429
+            return response(error="All voices busy"), 429
 
         check(send(0, track, note, velocity, m + 1, 0, 0))
         voices[track] = (m, token)
@@ -156,7 +163,7 @@ def play():
             timer.daemon = True
             timer.start()
 
-    return jsonify(ok=True, token=token)
+    return response(ok=True, token=token)
 
 
 if __name__ == "__main__":
