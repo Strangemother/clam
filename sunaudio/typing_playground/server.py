@@ -50,7 +50,7 @@ def check(n):
 
 # Initialise one engine and one slot per server process.
 # The same slot is reused when loading projects or playing notes.
-check(init(None, 44100, 2, 0))
+check(init(b"buffer=256", 44100, 2, 0))
 check(open_slot(0))
 
 generation = 0
